@@ -32,9 +32,15 @@ const base = (
 async function locate() {
   const p = await Location.requestForegroundPermissionsAsync();
   if (!p.granted) throw Error("Location permission required to go online.");
-  const { coords } = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
-  });
+  // Indoors a position may never come, and the screen is blocked until it does
+  const { coords } = await Promise.race([
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    }),
+    new Promise<never>((_, fail) =>
+      setTimeout(fail, 10000, Error("No location found. Try again outdoors.")),
+    ),
+  ]);
   return {
     lat: coords.latitude,
     lng: coords.longitude,
@@ -142,6 +148,7 @@ function Shell() {
   const [test, setTest] = useState({ id: "", code: "" });
   const [token, setToken] = useState(""),
     [demo, setDemo] = useState<boolean>(),
+    [support, setSupport] = useState<string>(),
     [error, err] = useState(""),
     [busy, wait] = useState(false),
     [phone, number] = useState(""),
@@ -170,6 +177,7 @@ function Shell() {
       if (!response.ok) throw Error();
       const config = await response.json();
       setDemo(config.demo);
+      setSupport(config.support);
       const old = await SecureStore.getItemAsync("session");
       if (old) {
         const saved = JSON.parse(old);
@@ -200,14 +208,15 @@ function Shell() {
       locate,
       watch,
       enable,
-      privacy: base + "/privacy",
+      site: base,
+      support,
       ask: post(base, token),
       logout: () => {
         post(base, token)({ op: "logout" }).catch(() => {});
         clear();
       },
     }),
-    [token, demo, initialRider],
+    [token, demo, support, initialRider],
   );
   async function login(id?: string, typed = code) {
     if (busy || leaving) return;
@@ -443,7 +452,7 @@ function Shell() {
                     n={13}
                     b={800}
                     style={{ textDecorationLine: "underline" }}
-                    on={() => Linking.openURL(client.privacy!)}
+                    on={() => Linking.openURL(base + "/privacy")}
                   >
                     privacy policy
                   </T>

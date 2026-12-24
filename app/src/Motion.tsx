@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { ink, orange, saffron, Vehicle } from "./Art";
+import { amber, ink, orange, Vehicle } from "./Art";
 const useNativeDriver = Platform.OS !== "web";
 // Phones set to reduce motion get every screen in its finished state
 let still = false;
@@ -176,7 +176,7 @@ export function Scene({
               borderRadius: size,
               bottom: ground - size * 0.16,
               borderWidth: 3,
-              borderColor: saffron,
+              borderColor: amber,
               transform: [
                 climb,
                 {
@@ -200,7 +200,7 @@ export function Scene({
             marginLeft: -size / 2,
             borderRadius: size,
             bottom: ground - size * 0.16,
-            backgroundColor: saffron,
+            backgroundColor: amber,
             transform: [climb],
           },
         ]}

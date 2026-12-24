@@ -82,6 +82,31 @@ pub struct User {
     pub pos: Point,
     #[serde(default)]
     pub deleted: bool,
+    /// When this person asked to become a rider, 0 once an admin has answered
+    #[serde(default)]
+    pub applied: i64,
+    #[serde(default)]
+    pub licence: String,
+    /// Totals of the stars on this rider's trips, counted again at every start
+    #[serde(skip)]
+    pub stars: i64,
+    #[serde(skip)]
+    pub rated: i64,
+}
+impl User {
+    fn rating(&self) -> Value {
+        let n = self.rated.max(1);
+        json!({"stars":((self.stars * 10 + n / 2) / n) as f64 / 10.,"count":self.rated})
+    }
+    fn set_vehicle(&mut self, v: &Value) -> Result<()> {
+        let kind = field(v, "vehicle")?;
+        check(vehicle(&kind), "Choose a vehicle")?;
+        let plate = field(v, "plate")?.to_uppercase();
+        check((5..=20).contains(&plate.len()), "Check vehicle number")?;
+        self.vehicle = kind;
+        self.plate = plate;
+        Ok(())
+    }
 }
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]
 pub struct Route {
@@ -149,6 +174,9 @@ pub struct Ride {
     #[serde(default)]
     reporter: String,
     resolved: bool,
+    /// Secret part of the live trip link, empty until someone shares the trip
+    #[serde(default)]
+    share: String,
 }
 impl Ride {
     fn active(&self) -> bool {
@@ -261,6 +289,12 @@ impl Default for Settings {
         }
     }
 }
+impl Settings {
+    /// Minutes a rider this far away needs to reach the pickup
+    fn eta(&self, km: f64) -> i64 {
+        ((km * 60. / self.pickup_speed as f64).ceil() as i64).max(self.min_eta)
+    }
+}
 #[derive(Serialize, Deserialize, PartialEq, Clone, Default)]
 pub struct Board {
     pub settings: Settings,
@@ -364,10 +398,18 @@ impl Board {
                 online: approved,
                 seen: now,
                 pos: point(lat, lng, "Hisar"),
-                deleted: false,
+                ..Default::default()
             })
         }
         s
+    }
+    pub fn count_stars(&mut self) {
+        for r in self.rides.iter().filter(|r| r.rating > 0) {
+            if let Some(u) = self.users.iter_mut().find(|u| u.id == r.rider) {
+                u.stars += r.rating;
+                u.rated += 1
+            }
+        }
     }
     fn owes(&self, who: &str) -> bool {
         self.payments
@@ -456,7 +498,8 @@ impl Board {
         self.settle(id, t)?;
         let p = self.payments.iter_mut().find(|x| x.id == id).unwrap();
         for o in orders {
-            if p.order.is_empty() {
+            // Paid in cash first, so every online order is one to refund
+            if p.order.is_empty() && p.state != "cash" {
                 p.order = o
             } else if p.order != o && !p.extra.contains(&o) {
                 p.extra.push(o)
@@ -483,7 +526,7 @@ impl Board {
             }
         }
         for key in [
-            "offers", "pin", "declined", "failed", "locked", "vendor", "steps", "interval",
+            "offers", "pin", "declined", "failed", "locked", "vendor", "steps", "interval", "share",
         ] {
             v.as_object_mut().unwrap().remove(key);
         }
@@ -492,11 +535,16 @@ impl Board {
         }
         if let Ok(u) = self.user(&r.rider) {
             if r.status != "offered" || who == "admin" || who == r.rider {
-                v["driver"] = json!({"name":u.name,"plate":u.plate});
+                v["driver"] = json!({"name":u.name,"plate":u.plate,"rating":u.rating()});
             }
             if matches!(r.status.as_str(), "accepted" | "arrived" | "started") {
                 if t - u.seen <= 45 {
-                    v["position"] = json!(u.pos)
+                    v["position"] = json!(u.pos);
+                    if r.status == "accepted" {
+                        let km = u.pos.km(&r.from);
+                        v["away"] =
+                            json!({"km":(km * 10.).round() / 10.,"min":self.settings.eta(km)})
+                    }
                 }
                 v["driverPhone"] = json!(u.phone)
             }
@@ -508,6 +556,27 @@ impl Board {
             }
         }
         v
+    }
+    /// What anyone holding the live trip link may see. An ended trip shows only that it ended.
+    pub fn shared(&self, token: &str, t: i64) -> Option<Value> {
+        let r = self
+            .rides
+            .iter()
+            .rev()
+            .find(|r| !token.is_empty() && r.share == token)?;
+        let mut v = json!({"status":r.status,"updated":r.updated});
+        if let (true, Ok(u), Ok(c)) = (r.active(), self.user(&r.rider), self.user(&r.customer)) {
+            v["passenger"] = json!(c.name);
+            v["driver"] = json!(u.name);
+            v["vehicle"] = json!(format!("{} · {}", u.vehicle, u.plate));
+            v["from"] = json!(r.from.label);
+            v["to"] = json!(r.to.label);
+            if t - u.seen <= 45 {
+                v["position"] = json!(u.pos);
+                v["seen"] = json!(u.seen)
+            }
+        }
+        Some(v)
     }
     pub fn snapshot(&self, who: &str, t: i64) -> Result<Value> {
         let admin = who == "admin";
@@ -668,12 +737,8 @@ impl Board {
                     let u = self.user_mut(key)?;
                     check(!u.deleted, "Account deleted")?;
                     if on {
-                        let kind = field(v, "vehicle")?;
-                        check(vehicle(&kind), "Choose a vehicle")?;
-                        let plate = field(v, "plate")?.to_uppercase();
-                        check((5..=20).contains(&plate.len()), "Check vehicle number")?;
-                        u.vehicle = kind;
-                        u.plate = plate;
+                        u.set_vehicle(v)?;
+                        u.applied = 0;
                         u.vendor = vendor;
                         if !u.trial_used {
                             u.trial_used = true;
@@ -684,14 +749,27 @@ impl Board {
                     u.approved = on;
                     u.online = false;
                 }
+                "decline" => {
+                    let reason = field(v, "reason")?;
+                    let u = self.user_mut(key)?;
+                    check(u.applied > 0, "No open application")?;
+                    u.applied = 0;
+                    u.notify("Rider application not approved", &reason, "", t, 0)
+                }
                 "resolve" => {
+                    let reply = field(v, "reply")?;
                     let r = self
                         .rides
                         .iter_mut()
                         .find(|r| r.id == key)
                         .ok_or("Ride not found")?;
-                    check(!r.issue.is_empty(), "No issue")?;
-                    r.resolved = true
+                    check(!r.issue.is_empty() && !r.resolved, "No open issue")?;
+                    r.resolved = true;
+                    let reporter = r.reporter.clone();
+                    // Old reports do not say who wrote them
+                    if let Ok(u) = self.user_mut(&reporter) {
+                        u.notify("Support replied", &reply, key, t, 0)
+                    }
                 }
                 "cancel" => {
                     let r = self
@@ -762,6 +840,23 @@ impl Board {
                     r.fare.route.line.clear();
                 }
                 self.quotes.retain(|q| q.customer != who);
+            }
+            "name" => {
+                // Customers check it against the person who picks them up
+                check(!me.approved, "Ask support to change a rider’s name")?;
+                let name = field(v, "name")?;
+                check(name.chars().count() <= 80, "Use a shorter name")?;
+                self.user_mut(who)?.name = name;
+            }
+            "apply" => {
+                check(!me.approved, "You are already a rider")?;
+                let licence = field(v, "licence")?.to_uppercase();
+                let length = licence.chars().filter(|c| c.is_alphanumeric()).count();
+                check((8..=20).contains(&length), "Check the licence number")?;
+                let u = self.user_mut(who)?;
+                u.set_vehicle(v)?;
+                u.licence = licence;
+                u.applied = t;
             }
             "read" => {
                 for n in &mut self.user_mut(who)?.inbox {
@@ -885,8 +980,7 @@ impl Board {
                                 route: route.clone(),
                                 rate,
                                 amount,
-                                eta: ((d * 60. / self.settings.pickup_speed as f64).ceil() as i64)
-                                    .max(self.settings.min_eta),
+                                eta: self.settings.eta(d),
                             })
                         }
                     }
@@ -958,6 +1052,7 @@ impl Board {
                     issue: String::new(),
                     reporter: String::new(),
                     resolved: false,
+                    share: String::new(),
                     declined: vec![],
                 });
                 self.wave(self.rides.len() - 1, t, false);
@@ -1009,6 +1104,19 @@ impl Board {
                     })
                     .ok_or("No payment due")?;
                 return Ok(json!(p));
+            }
+            // The whole fare is the rider's own, so only they can say that it arrived
+            "cash" => {
+                let p = self
+                    .payments
+                    .iter_mut()
+                    .find(|p| {
+                        !key.is_empty() && p.ride == key && p.user == who && p.state == "pending"
+                    })
+                    .ok_or("No payment due")?;
+                p.paid = true;
+                p.paid_at = t;
+                p.state = "cash".into();
             }
             "simulate" if demo => {
                 check(
@@ -1079,7 +1187,17 @@ impl Board {
                     ("review", "completed", false) => {
                         let n = number(v, "rating")?;
                         check(r.rating == 0 && (1..=5).contains(&n), "Invalid rating")?;
-                        r.rating = n
+                        r.rating = n;
+                        let rider = r.rider.clone();
+                        let u = self.user_mut(&rider)?;
+                        u.stars += n;
+                        u.rated += 1
+                    }
+                    ("share", "accepted" | "arrived" | "started", _) => {
+                        if r.share.is_empty() {
+                            r.share = id
+                        }
+                        return Ok(json!({"token":r.share}));
                     }
                     ("report", _, _) => {
                         check(r.issue.is_empty() || r.resolved, "An issue is already open")?;

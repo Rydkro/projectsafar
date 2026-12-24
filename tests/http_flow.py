@@ -92,3 +92,46 @@ assert call("admin","zone",zone=zone,revision=settings["zones_rev"])=={}
 q=call("customer","quote",unit="hour",units=2,**{"from":a,"to":{"lat":29.159,"lng":75.711,"label":"Hisar Junction"}})
 assert q["options"][0]["amount"]==290
 print("Zone authority and package pricing passed")
+
+def page(token):
+    try:
+        with client.open(base+"/trip/"+token,timeout=10) as r:
+            return r.status, r.read().decode()
+    except HTTPError as err:
+        return err.code, err.read().decode()
+assert call("customer","name",name="<b>Yash</b> & co")=={}
+assert call("customer","book",id=q["id"],vehicle="Bike")=={}
+key=q["id"]
+assert "error" in call("customer","share",id=key)
+assert call("second","accept",id=key)=={}
+assert call("customer","confirm",id=key,amount=290)=={}
+trip=call("customer","snapshot")["rides"][0]
+assert trip["away"]["min"]>=2 and set(trip["driver"])=={"name","plate","rating"}
+link=call("customer","share",id=key)["token"]
+assert call("second","share",id=key)["token"]==link and "error" in call("cab","share",id=key)
+status,text=page(link)
+assert status==200 and "&lt;b&gt;Yash&lt;/b&gt; &amp; co" in text and "<b>Yash" not in text
+assert "Nikhil Rao" in text and "maps/search" in text and "http-equiv" in text
+assert trip["pin"] not in text and "00000000" not in text
+assert page("r"+"0"*32)[0]==404 and page(key)[0]==404
+assert call("second","arrive",id=key)=={}
+assert call("second","start",id=key,pin=trip["pin"])=={}
+assert call("second","finish",id=key)=={}
+status,text=page(link)
+assert status==200 and "This ride ended" in text and "Nikhil" not in text and "http-equiv" not in text
+assert "error" in call("customer","cash",id=key) and "error" in call("customer","quote",**{"from":a,"to":trip["to"]})
+assert call("second","cash",id=key)=={} and "error" in call("second","cash",id=key)
+assert call("customer","snapshot")["payments"][0]["state"]=="cash"
+assert call("customer","review",id=key,rating=5)=={}
+assert call("customer","quote",**{"from":a,"to":trip["to"]})["options"]
+print("Cash, ratings and the live trip link passed")
+assert call("new","apply",vehicle="Bike",plate="HR 20 ZZ 1111",licence="HR-0619850034761")=={}
+assert next(u for u in call("admin","snapshot")["users"] if u["id"]=="new")["applied"]
+assert call("admin","decline",id="new",reason="Number does not match")=={}
+assert call("new","snapshot")["me"]["inbox"][0]["body"]=="Number does not match"
+assert call("customer","report",id=key,issue="Lost my helmet")=={}
+assert "error" in call("admin","resolve",id=key)
+assert call("admin","resolve",id=key,reply="The rider has it")=={}
+assert call("customer","snapshot")["me"]["inbox"][0]["body"]=="The rider has it"
+assert call("customer","name",name="Yash")=={}
+print("Rider applications, support replies and names passed")

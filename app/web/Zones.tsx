@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ArrowUpRight, Clock, MapPin, Plus, X } from "../src/Icons";
 import { Zone, Settings, Ask, Kind } from "../src/data";
-import { Vehicle, ink, green } from "../src/Art";
+import { Vehicle, green } from "../src/Art";
 import "./zones.css";
 const types: Kind[] = ["Bike", "Auto", "Cab"];
 const days = [
@@ -85,14 +85,14 @@ export default function Zones({
               className={z.id === a.id ? "chosen" : "refresh"}
               onClick={() => choose(a)}
             >
-              <MapPin size={15} color={ink} />
+              <MapPin size={15} color="currentColor" />
               {a.name}
               {!a.enabled ? " · paused" : ""}
             </button>
           ))}
         </div>
         <button className="primary" onClick={() => choose({ ...blank })}>
-          <Plus size={17} color={ink} />
+          <Plus size={17} color="currentColor" />
           New zone
         </button>
       </div>
@@ -217,7 +217,7 @@ export default function Zones({
                 })
               }
             >
-              <Clock size={15} color={ink} />
+              <Clock size={15} color="currentColor" />
               Add window
             </button>
           </div>
@@ -292,7 +292,7 @@ export default function Zones({
                     change({ periods: z.periods.filter((_, a) => a !== i) })
                   }
                 >
-                  <X size={16} color={ink} />
+                  <X size={16} color="currentColor" />
                 </button>
               </div>
             );

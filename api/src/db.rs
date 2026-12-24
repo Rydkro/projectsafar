@@ -94,6 +94,7 @@ pub fn start(url: &str, mut b: Board) -> Result<(Db, Board)> {
         (b.price, b.days, b.settings) = serde_json::from_str(&raw)?
     }
     b.settings.interval = 20;
+    b.count_stars();
     let db = Db {
         url: url.into(),
         conn: Some(db),
@@ -162,7 +163,7 @@ pub fn persist(db: &mut Conn, prev: &Board, b: &Board) -> Result<()> {
             // The log outlives a deleted account, so nothing personal goes in
             for key in [
                 "token", "inbox", "pin", "url", "phone", "pos", "from", "to", "fare", "issue",
-                "name", "plate", "offers", "declined",
+                "name", "plate", "offers", "declined", "licence", "share",
             ] {
                 doc.as_object_mut().unwrap().remove(key);
             }
@@ -208,13 +209,22 @@ fn mysql_roundtrip() -> Result<()> {
         ),
         ("rider", json!({"op":"accept","id":"test1"})),
         ("customer", json!({"op":"confirm","id":"test1","amount":48})),
+        ("customer", json!({"op":"share","id":"test1"})),
         ("rider", json!({"op":"arrive","id":"test1"})),
         ("rider", json!({"op":"start","id":"test1","pin":"5678"})),
         ("rider", json!({"op":"finish","id":"test1"})),
         ("customer", json!({"op":"simulate","id":"fare-test1"})),
         ("admin", json!({"op":"bank","id":"fare-test1"})),
         ("rider", json!({"op":"pass"})),
-        ("rider", json!({"op":"simulate","id":"test10"})),
+        ("rider", json!({"op":"simulate","id":"test11"})),
+        (
+            "new",
+            json!({"op":"apply","vehicle":"Bike","plate":"HR 20 A 1","licence":"HR-0619850034761"}),
+        ),
+        (
+            "admin",
+            json!({"op":"grant","id":"new","approved":true,"vehicle":"Bike","plate":"HR 20 A 1"}),
+        ),
     ] {
         let before = if idx == 0 { prev.clone() } else { b.clone() };
         idx += 1;
@@ -258,10 +268,11 @@ fn mysql_roundtrip() -> Result<()> {
     assert_eq!(restored.payments[1].state, "paid");
     assert_eq!(restored.rides.len(), 1);
     assert!(!restored.user("customer").unwrap().inbox.is_empty());
+    assert_eq!(restored.user("new").unwrap().licence, "HR-0619850034761");
+    assert!(restored.shared("test5", t).is_some());
     let mut count = |sql: &str| -> Result<u64> { Ok(db.get()?.query_first(sql)?.unwrap()) };
     assert!(count("SELECT COUNT(*) FROM events")? >= 10);
-    let personal =
-        "SELECT COUNT(*) FROM events WHERE CONCAT(details) REGEXP 'HR 20|000000000|Aman|Sector'";
+    let personal = "SELECT COUNT(*) FROM events WHERE CONCAT(details) REGEXP 'HR 20|HR-06|test5|000000000|Aman|Sector'";
     assert_eq!(count(personal)?, 0);
     Ok(())
 }

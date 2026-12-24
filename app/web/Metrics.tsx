@@ -42,6 +42,7 @@ export default function Metrics({ ask }: { ask: Ask }) {
       <span>{g["trip.cancelled"]?.[0] ?? 0} cancelled</span>
       <span>₹{g["fare.settling"]?.[1] ?? 0} awaiting settlement</span>
       <span>₹{g["fare.settled"]?.[1] ?? 0} settled</span>
+      <span>₹{g["fare.cash"]?.[1] ?? 0} cash</span>
       <small>{clock(data.time)} IST</small>
     </section>
   );

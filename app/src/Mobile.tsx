@@ -24,6 +24,7 @@ import {
   LocateFixed,
   MapPin,
   MapPinned,
+  MessageCircle,
   Navigation,
   Phone,
   RefreshCw,
@@ -59,6 +60,7 @@ import {
   Quote,
   Kind,
   Client,
+  Rating,
   places,
   date,
   clock,
@@ -75,6 +77,18 @@ function billing(f: Fare) {
     : f.units + " " + f.unit + (f.units === 1 ? "" : "s");
 }
 import Avatar from "./Avatar";
+function Stars({ of }: { of?: Rating }) {
+  if (!of?.count) return null;
+  return (
+    <Row g={4}>
+      <Star size={13} color={saffron} />
+      <T n={12} b={700}>
+        {of.stars.toFixed(1)} · {of.count}{" "}
+        {of.count === 1 ? "rating" : "ratings"}
+      </T>
+    </Row>
+  );
+}
 type Page =
   | "home"
   | "trips"
@@ -89,6 +103,8 @@ type Page =
   | "mode"
   | "money"
   | "inbox"
+  | "name"
+  | "apply"
   | "logout"
   | "delete";
 export default function Mobile({
@@ -126,6 +142,11 @@ export default function Mobile({
     [text, input] = useState(""),
     [selected, show] = useState(""),
     [reset, center] = useState(0);
+  const [papers, fill] = useState({
+    vehicle: "Bike" as Kind,
+    plate: "",
+    licence: "",
+  });
   const [dismissed, dismiss] = useState("");
   const [near, nearby] = useState<{
       unserved?: boolean;
@@ -447,6 +468,16 @@ export default function Mobile({
       </View>
     );
   const receipt = b.rides.find((r) => r.id === selected);
+  const recent = b.rides
+    .filter((r) => r.customer === me.id)
+    .flatMap((r) => [r.to, r.from])
+    .filter(
+      (p, i, all) =>
+        p.lat &&
+        p.label !== "Current location" &&
+        all.findIndex((x) => x.label === p.label) === i,
+    )
+    .slice(0, 6);
   const fare = quote?.options.find((f) => f.vehicle === kind);
   const paid = me.until > tick;
   const today = b.rides.filter(
@@ -457,6 +488,24 @@ export default function Mobile({
       date(r.updated) === date(b.now),
   );
   const earnings = today.reduce((n, r) => n + r.fare.amount, 0);
+  const due = b.payments.find(
+    (p) =>
+      p.ride && p.state === "pending" && (rider ? p.user : p.payer) === me.id,
+  );
+  function showDue() {
+    show(due!.ride);
+    open("receipt");
+  }
+  const earned = (days: number) =>
+    b.payments
+      .filter(
+        (p) =>
+          p.ride &&
+          p.user === me.id &&
+          p.paid &&
+          b.now - p.paid_at < days * 86400,
+      )
+      .reduce((n, p) => n + p.amount, 0);
   function act(
     op: string,
     data: Record<string, unknown> = {},
@@ -476,7 +525,7 @@ export default function Mobile({
   }
   function back() {
     open(
-      page === "logout" || page === "delete"
+      ["name", "apply", "logout", "delete"].includes(page)
         ? "account"
         : page === "report" && receipt && !trip
           ? "receipt"
@@ -507,11 +556,27 @@ export default function Mobile({
       back();
     });
   }
-  function phone(num?: string) {
-    if (demo) err("Calls are disabled in the demo.");
+  function phone(num?: string, how = "tel:") {
+    if (demo) err("Calls and messages are off in the demo.");
     else if (num)
-      Linking.openURL("tel:" + num).catch(() => err("Phone unavailable"));
+      Linking.openURL(how + num).catch(() => err("Phone unavailable"));
   }
+  function apply() {
+    fill({
+      vehicle: me!.vehicle || b!.settings.vehicles[0],
+      plate: me!.plate,
+      licence: me!.licence,
+    });
+    open("apply");
+  }
+  const join = !me.approved && (
+    <Item
+      icon={Navigation}
+      title="Become a rider"
+      sub={me.applied ? "Application sent" : "Earn with your bike, auto or cab"}
+      on={apply}
+    />
+  );
   function maps(p: Point) {
     Linking.openURL(
       `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`,
@@ -544,13 +609,19 @@ export default function Mobile({
     );
   }
   function share(r: Ride) {
-    const msg = `Rydkro trip ${r.id.slice(-6)} · ${r.from.label} to ${r.to.label} · ${r.driver?.name} · ${r.driver?.plate}`;
-    if (Platform.OS === "web") {
-      navigator.clipboard
-        ?.writeText(msg)
-        .then(() => err("Trip details copied."))
-        .catch(() => err(msg)) ?? err(msg);
-    } else Share.share({ message: msg });
+    run(async () => {
+      let msg = `Follow this Rydkro ride from ${r.from.label} to ${r.to.label} with ${r.driver?.name}, ${r.driver?.plate}.`;
+      if (client.site) {
+        const { token } = await ask({ op: "share", id: r.id });
+        msg += ` ${client.site}/trip/${token}`;
+      }
+      if (Platform.OS === "web") {
+        navigator.clipboard
+          ?.writeText(msg)
+          .then(() => err("Trip details copied."))
+          .catch(() => err(msg)) ?? err(msg);
+      } else Share.share({ message: msg });
+    });
   }
   function onTrip(r: Ride) {
     const offer = ["searching", "offered"].includes(r.status),
@@ -585,16 +656,32 @@ export default function Mobile({
               <T b={800}>{Math.max(0, r.expires - tick)}s</T>
             </View>
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Safety and support"
-              onPress={() => report(r)}
-              style={s.tile}
-            >
-              <ShieldCheck size={20} color={ink} />
-            </Pressable>
+            <Row g={8}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Share trip"
+                onPress={() => share(r)}
+                style={s.tile}
+              >
+                <Share2 size={18} color={ink} />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Safety and support"
+                onPress={() => report(r)}
+                style={s.tile}
+              >
+                <ShieldCheck size={20} color={ink} />
+              </Pressable>
+            </Row>
           )}
         </Row>
+        {r.away && (
+          <T b={700}>
+            {r.away.km} km {isDriver ? "to pickup" : "away"} · about{" "}
+            {r.away.min} min
+          </T>
+        )}
         <Row style={s.spread}>
           <View style={s.fill}>{rows(r.from, r.to)}</View>
           <View style={{ alignItems: "flex-end" }}>
@@ -636,6 +723,7 @@ export default function Mobile({
                   ? "Wait for the customer to confirm"
                   : r.driver?.name + " accepted · ₹" + r.fare.amount}
               </T>
+              {!isDriver && <Stars of={r.driver?.rating} />}
               <T n={13} c={muted}>
                 The zone fare stays fixed. Payment is due after the ride.
               </T>
@@ -668,23 +756,26 @@ export default function Mobile({
                 <T c={muted} n={12}>
                   {isDriver ? "Passenger" : r.driver?.plate}
                 </T>
+                {!isDriver && <Stars of={r.driver?.rating} />}
               </View>
-              <Pressable
-                accessibilityLabel="Call"
-                style={s.tile}
-                onPress={() =>
-                  phone(isDriver ? r.passengerPhone : r.driverPhone)
-                }
-              >
-                <Phone size={18} color={ink} />
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Share trip"
-                style={s.tile}
-                onPress={() => share(r)}
-              >
-                <Share2 size={18} color={ink} />
-              </Pressable>
+              {(
+                [
+                  ["Message", MessageCircle, "sms:"],
+                  ["Call", Phone, "tel:"],
+                ] as const
+              ).map(([label, Icon, how]) => (
+                <Pressable
+                  key={label}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  style={s.tile}
+                  onPress={() =>
+                    phone(isDriver ? r.passengerPhone : r.driverPhone, how)
+                  }
+                >
+                  <Icon size={18} color={ink} />
+                </Pressable>
+              ))}
             </Row>
           </>
         )}
@@ -697,10 +788,14 @@ export default function Mobile({
             }}
           >
             <View style={s.fill}>
-              <T b={800}>Trip PIN</T>
-              <T n={12}>Share only at pickup</T>
+              <T b={800} c="white">
+                Trip PIN
+              </T>
+              <T n={13} b={700} c="white">
+                Share only at pickup
+              </T>
             </View>
-            <T b={800} n={25} style={{ letterSpacing: 5 }}>
+            <T b={800} n={25} c="white" style={{ letterSpacing: 5 }}>
               {r.pin}
             </T>
           </Row>
@@ -713,7 +808,7 @@ export default function Mobile({
                 (r.invited
                   ? " · " + r.invited + " invited"
                   : " · expanding to 5 km")
-              : "Pay securely via Cashfree after the ride."}
+              : "Pay in cash or online after the ride."}
           </T>
         )}
         {isDriver && arrived && (
@@ -818,11 +913,19 @@ export default function Mobile({
                 width: 28,
                 height: 28,
                 borderRadius: 25,
-                backgroundColor: ink,
+                backgroundColor: "white",
               }}
             />
           </Pressable>
         </Row>
+        {due && (
+          <Item
+            icon={Wallet}
+            title={`₹${due.amount} not paid yet`}
+            sub="Got it in cash? Confirm it, so your passenger can ride again."
+            on={showDue}
+          />
+        )}
         <View
           style={{
             backgroundColor: saffron,
@@ -836,15 +939,15 @@ export default function Mobile({
             <RoadArt />
           </View>
           <Row g={7}>
-            <Wallet color={ink} size={16} />
-            <T n={13} c={ink}>
+            <Wallet color="white" size={16} />
+            <T n={14} b={700} c="white">
               Today’s earnings
             </T>
           </Row>
-          <T n={34} b={800}>
+          <T n={34} b={800} c="white">
             ₹{earnings}
           </T>
-          <T n={12}>
+          <T n={13} b={700} c="white">
             {today.length} {today.length === 1 ? "trip" : "trips"} · 0%
             commission
           </T>
@@ -894,24 +997,17 @@ export default function Mobile({
     );
   }
   function homeCustomer() {
-    const unpaid = b!.payments.find(
-      (p) => p.ride && p.payer === me!.id && p.state === "pending",
-    );
-    if (unpaid)
+    if (due)
       return (
         <View style={s.section}>
           <T n={22} b={800}>
             Previous payment due
           </T>
-          <T c={muted}>Pay ₹{unpaid.amount} to request your next ride.</T>
-          <Btn
-            title="View ride"
-            arrow
-            on={() => {
-              show(unpaid.ride);
-              open("receipt");
-            }}
-          />
+          <T c={muted}>
+            Pay ₹{due.amount} to request your next ride. Paid in cash? Your
+            rider confirms it. If they forget, report a problem on the ride.
+          </T>
+          <Btn title="View ride" arrow on={showDue} />
         </View>
       );
     if (!b!.settings.bookings)
@@ -978,7 +1074,7 @@ export default function Mobile({
                                 padding: 2,
                               }}
                             >
-                              <Check color={ink} size={13} />
+                              <Check color="white" size={13} />
                             </View>
                           )}
                         </Row>
@@ -1004,7 +1100,7 @@ export default function Mobile({
               <Row g={7}>
                 <Banknote color={green} size={19} />
                 <T n={13} b={700}>
-                  Cashfree · after ride
+                  Cash or online · after ride
                 </T>
               </Row>
               <Pressable
@@ -1093,6 +1189,8 @@ export default function Mobile({
     mode: "Choose mode",
     money: "Transactions",
     inbox: "Notifications",
+    name: "Your name",
+    apply: "Become a rider",
     logout: "Sign out",
     delete: "Delete account",
   };
@@ -1174,8 +1272,82 @@ export default function Mobile({
                 on={() => switchTo(true)}
               />
             ) : (
-              <T c={muted}>Rider mode is available after admin approval.</T>
+              join
             )}
+          </>
+        );
+      case "name":
+        return (
+          <>
+            <T c={muted}>The other person on your trip sees it.</T>
+            <Field
+              autoFocus
+              accessibilityLabel="Your name"
+              autoComplete="name"
+              autoCapitalize="words"
+              maxLength={80}
+              value={text}
+              onChangeText={input}
+            />
+            <Btn
+              title="Save"
+              disabled={!text.trim()}
+              on={() => act("name", { name: text }, back)}
+            />
+          </>
+        );
+      case "apply":
+        return (
+          <>
+            <T c={muted}>
+              {me!.applied
+                ? `Sent on ${date(me!.applied)}. We check your papers and then send you a notification. You can still correct it here.`
+                : "We check your papers before you can go online. You keep the full fare of every ride."}
+            </T>
+            <Row>
+              {b!.settings.vehicles.map((k) => (
+                <Pressable
+                  key={k}
+                  accessibilityRole="radio"
+                  accessibilityLabel={k}
+                  accessibilityState={{ checked: papers.vehicle === k }}
+                  onPress={() => fill({ ...papers, vehicle: k })}
+                  style={[
+                    s.card,
+                    s.fill,
+                    s.center,
+                    papers.vehicle === k && s.picked,
+                  ]}
+                >
+                  <Vehicle kind={k} w={65} />
+                  <T b={800}>{k}</T>
+                </Pressable>
+              ))}
+            </Row>
+            <Field
+              accessibilityLabel="Vehicle number"
+              placeholder="Vehicle number, HR 20 AB 1234"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={20}
+              value={papers.plate}
+              onChangeText={(plate) => fill({ ...papers, plate })}
+            />
+            <Field
+              accessibilityLabel="Driving licence number"
+              placeholder="Driving licence number"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={25}
+              value={papers.licence}
+              onChangeText={(licence) => fill({ ...papers, licence })}
+            />
+            <Btn
+              title={me!.applied ? "Send again" : "Send application"}
+              arrow
+              disabled={!papers.plate.trim() || !papers.licence.trim()}
+              on={() => act("apply", papers, back)}
+            />
           </>
         );
       case "inbox":
@@ -1220,12 +1392,28 @@ export default function Mobile({
           <>
             <Row>
               {demo ? <Avatar id={me!.id} size={48} /> : <Mark size={48} />}
-              <View>
+              <View style={s.fill}>
                 <T n={20} b={800}>
                   {me!.name}
                 </T>
                 <T c={muted}>{demo ? "Demo account" : "+91 " + me!.phone}</T>
+                <Stars of={me!.rating} />
               </View>
+              {!me!.approved && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Change name"
+                  style={s.pill}
+                  onPress={() => {
+                    open("name");
+                    input(me!.name);
+                  }}
+                >
+                  <T n={12} b={700}>
+                    Edit
+                  </T>
+                </Pressable>
+              )}
             </Row>
             <Item
               icon={Bell}
@@ -1239,6 +1427,7 @@ export default function Mobile({
               sub={rider ? "Rider" : "Customer"}
               on={() => open("mode")}
             />
+            {join}
             {me!.approved && (
               <>
                 <Item
@@ -1264,11 +1453,23 @@ export default function Mobile({
               on={() => open("money")}
             />
             <Item icon={RefreshCw} title="Refresh account" on={sync} />
-            {client.privacy && (
+            {client.support && (
+              <Item
+                icon={MessageCircle}
+                title="Help"
+                sub={client.support}
+                on={() =>
+                  Linking.openURL("mailto:" + client.support).catch(() =>
+                    err("Write to " + client.support),
+                  )
+                }
+              />
+            )}
+            {client.site && (
               <Item
                 icon={ShieldCheck}
                 title="Privacy policy"
-                on={() => Linking.openURL(client.privacy!)}
+                on={() => Linking.openURL(client.site + "/privacy")}
               />
             )}
             {client.logout && (
@@ -1287,15 +1488,15 @@ export default function Mobile({
         return (
           <>
             <View style={[s.card, { backgroundColor: saffron }]}>
-              <Ticket color={ink} size={27} />
-              <T n={23} b={800}>
+              <Ticket color="white" size={27} />
+              <T n={23} b={800} c="white">
                 {paid
                   ? me!.trial_end > b!.now
                     ? "Free trial"
                     : "Active pass"
                   : "Pass required"}
               </T>
-              <T>
+              <T b={700} c="white">
                 {paid
                   ? "Valid until " +
                     date(me!.until) +
@@ -1397,7 +1598,7 @@ export default function Mobile({
             </T>
             <T>
               Ending early keeps the agreed fare. Confirm the stop with your
-              passenger. Cashfree verifies payment separately.
+              passenger, then collect cash or let them pay online.
             </T>
             <Field
               value={text}
@@ -1477,11 +1678,11 @@ export default function Mobile({
                 on={locate}
               />
             )}
-            {results.map((p, i) => (
+            {(demo || q.trim() ? results : recent).map((p, i) => (
               <Item
                 key={i}
                 title={p.label}
-                icon={MapPin}
+                icon={q.trim() ? MapPin : History}
                 sub={p.address}
                 on={() => {
                   if (focus === "from") {
@@ -1523,6 +1724,29 @@ export default function Mobile({
       case "money":
         return (
           <>
+            {rider && (
+              <Row>
+                {(
+                  [
+                    ["Today", earnings],
+                    ["7 days", earned(7)],
+                    ["30 days", earned(30)],
+                  ] as const
+                ).map(([label, sum]) => (
+                  <View
+                    key={label}
+                    style={[s.card, s.fill, { backgroundColor: saffron }]}
+                  >
+                    <T n={13} b={700} c="white">
+                      {label}
+                    </T>
+                    <T n={20} b={800} c="white" lines={1}>
+                      ₹{sum}
+                    </T>
+                  </View>
+                ))}
+              </Row>
+            )}
             {!b!.payments.length && (
               <T c={muted}>Your first transaction will appear here.</T>
             )}
@@ -1597,28 +1821,46 @@ export default function Mobile({
               {!!receipt.reason && <T c={muted}>{receipt.reason}</T>}
               {tx && (
                 <T c={green} b={700}>
-                  Cashfree ·{" "}
-                  {tx.state === "settling"
-                    ? "Paid · bank settlement pending"
-                    : tx.state === "pending"
-                      ? "Awaiting payment"
-                      : tx.state}
+                  {tx.state === "pending"
+                    ? "Awaiting payment"
+                    : tx.state === "cash"
+                      ? "Paid in cash"
+                      : tx.state === "settling"
+                        ? "Cashfree · Paid · bank settlement pending"
+                        : "Cashfree · " + tx.state}
                   {tx.utr ? " · " + tx.utr : ""}
                 </T>
               )}
             </View>
             {tx?.state === "pending" && tx.payer === me!.id && (
-              <Btn
-                arrow
-                title={
-                  (demo ? "Simulate payment" : "Pay with Cashfree") +
-                  " · ₹" +
-                  tx.amount
-                }
-                on={() => pay(receipt.id)}
-              />
+              <>
+                <Btn
+                  arrow
+                  title={
+                    (demo ? "Simulate payment" : "Pay with Cashfree") +
+                    " · ₹" +
+                    tx.amount
+                  }
+                  on={() => pay(receipt.id)}
+                />
+                <T c={muted}>
+                  Or pay your rider in cash. They confirm it on their phone.
+                </T>
+              </>
             )}
-            {tx && !demo && !tx.utr && (
+            {tx?.state === "pending" && tx.user === me!.id && (
+              <>
+                <Btn
+                  title={`I received ₹${tx.amount} in cash`}
+                  on={() => act("cash", { id: receipt.id })}
+                />
+                <T c={muted}>
+                  Also tap it if they paid to your own UPI. A payment in the app
+                  shows up here by itself.
+                </T>
+              </>
+            )}
+            {tx && !demo && !tx.utr && tx.state !== "cash" && (
               <Btn title="Check status" soft on={() => verify(tx.id)} />
             )}
             {receipt.status === "completed" && receipt.customer === me!.id && (
@@ -1645,7 +1887,32 @@ export default function Mobile({
                 </Row>
               </>
             )}
-            <Btn title="Done" on={back} arrow />
+            {!rider &&
+              receipt.customer === me!.id &&
+              tx?.state !== "pending" &&
+              !!receipt.from.lat && (
+                <Btn
+                  title={
+                    receipt.status === "completed" ? "Book again" : "Try again"
+                  }
+                  soft
+                  on={() => {
+                    const { from, to, fare } = receipt;
+                    origin(from);
+                    end(to);
+                    run(async () => {
+                      await calculate(
+                        from,
+                        to,
+                        fare.unit || "km",
+                        fare.units || 1,
+                      );
+                      back();
+                    });
+                  }}
+                />
+              )}
+            <Btn title="Done" on={back} arrow soft={tx?.state === "pending"} />
             <Btn
               title={
                 receipt.issue && !receipt.resolved
@@ -1671,11 +1938,39 @@ export default function Mobile({
                 on={() => phone("112")}
               />
             )}
+            {page === "cancel" &&
+              (isDriver
+                ? [
+                    "Passenger not at the pickup",
+                    "Passenger asked me to cancel",
+                    "Problem with my vehicle",
+                  ]
+                : [
+                    "Waiting too long",
+                    "My plans changed",
+                    "Wrong pickup or destination",
+                    "Rider asked me to cancel",
+                  ]
+              ).map((why) => (
+                <Pressable
+                  key={why}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: text === why }}
+                  onPress={() => input(why)}
+                  style={[
+                    s.card,
+                    { paddingVertical: 13 },
+                    text === why && s.picked,
+                  ]}
+                >
+                  <T b={700}>{why}</T>
+                </Pressable>
+              ))}
             <Field
               value={text}
               onChangeText={input}
               placeholder={
-                page === "cancel" ? "Reason for cancellation" : "What happened?"
+                page === "cancel" ? "Another reason" : "What happened?"
               }
               maxLength={200}
               multiline
@@ -1687,7 +1982,11 @@ export default function Mobile({
               danger={page === "cancel"}
               on={() =>
                 !text.trim()
-                  ? err("Write a few words first")
+                  ? err(
+                      page === "cancel"
+                        ? "Choose a reason first"
+                        : "Write a few words first",
+                    )
                   : page === "report"
                     ? act("report", { id: selected, issue: text }, back)
                     : act("cancel", { reason: text })
@@ -1909,7 +2208,10 @@ export default function Mobile({
                         a.p === "home" && { backgroundColor: saffron },
                       ]}
                     >
-                      <a.icon size={20} />
+                      <a.icon
+                        size={20}
+                        color={a.p === "home" ? "white" : ink}
+                      />
                     </View>
                     <T n={11} b={800}>
                       {a.l}
@@ -1961,10 +2263,10 @@ export default function Mobile({
             }}
           >
             <Row>
-              <T n={13} style={s.fill} c={error ? "white" : ink}>
+              <T n={14} b={700} style={s.fill} c="white">
                 {banner}
               </T>
-              <X size={14} color={error ? "white" : ink} />
+              <X size={14} color="white" />
             </Row>
           </Pressable>
         )}

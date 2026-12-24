@@ -13,7 +13,10 @@ import Svg, {
 import { Kind } from "./data";
 export const ink = "#000000",
   muted = "#4d4d4d",
-  saffron = "#ff9500",
+  /** Buttons and filled cards. Everything on it is white, black is hard to read there */
+  saffron = "#f05a00",
+  /** Only for drawings */
+  amber = "#ff9500",
   orange = "#ff6b00",
   green = "#18734d",
   border = "#c4c4c4",
@@ -47,7 +50,7 @@ export function Mark({ size = 33 }: { size?: number }) {
 export function Vehicle({
   kind,
   w = 74,
-  paint = saffron,
+  paint = amber,
 }: {
   kind: Kind;
   w?: number;
@@ -91,7 +94,7 @@ export function Vehicle({
           <Path d="M84 18L91 20L92 24L86 23Z" fill="#ffdd77" />
           <Path
             d="M78 38Q89 23 106 33L94 34L82 41Z"
-            fill={paint === saffron ? orange : paint}
+            fill={paint === amber ? orange : paint}
           />
           <Path
             d="M28 44L44 29M70 18L65 9H60M62 50L75 34"
@@ -166,7 +169,7 @@ export function RoadArt() {
         <Path
           key={i}
           d={`M${i * 5} 134 C${30 + i * 6} 44 ${170 + i * 4} 125 ${112 + i * 6} -20`}
-          stroke={ink}
+          stroke="white"
           strokeOpacity={0.12 + i * 0.028}
           strokeWidth="1.3"
           fill="none"

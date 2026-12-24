@@ -76,6 +76,7 @@ impl Board {
                 .into(),
                 reporter: if i == 14 { "customer" } else { "" }.into(),
                 resolved: false,
+                share: String::new(),
             });
             if cancelled {
                 continue;
@@ -139,6 +140,7 @@ impl Board {
             };
             u.notify("Welcome to Rydkro", body, "", now - 600, 0);
         }
+        b.count_stars();
         b
     }
 }

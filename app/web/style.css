@@ -10,6 +10,10 @@
   font-family: Medium;
   src: url("@expo-google-fonts/manrope/500Medium/Manrope_500Medium.ttf");
 }
+:root {
+  /* Same as in src/Art.tsx. Everything on it is white, black is hard to read there */
+  --saffron: #f05a00;
+}
 * {
   box-sizing: border-box;
 }
@@ -44,11 +48,15 @@ button {
   border-radius: 26px;
   white-space: nowrap;
 }
-button:hover {
-  background: #ff9500;
+/* Not for the phone preview: its buttons bring their own colours */
+button:where(:not(.screen *)):hover {
+  background: var(--saffron);
+  color: white;
 }
-button:disabled {
-  opacity: 0.45;
+button:where(:not(.screen *)):disabled {
+  background: white;
+  color: #757575;
+  box-shadow: inset 0 0 0 2px #c4c4c4;
   cursor: default;
 }
 button:focus-visible,
@@ -100,11 +108,12 @@ header {
 }
 .chosen,
 .chosen:hover {
-  background: #ff9500;
+  background: var(--saffron);
+  color: white;
 }
 .right button {
   background: white;
-  border: 2px solid #ff9500;
+  border: 2px solid var(--saffron);
 }
 .stage {
   justify-content: center;
@@ -369,7 +378,7 @@ section,
 }
 .refresh {
   background: white;
-  border: 2px solid #ff9500;
+  border: 2px solid var(--saffron);
 }
 .stats,
 .summary,
@@ -389,7 +398,8 @@ section,
   overflow: hidden;
 }
 .stats button:first-child {
-  background: #ff9500;
+  background: var(--saffron);
+  color: white;
 }
 .art {
   position: absolute;
@@ -431,17 +441,19 @@ section,
   font-size: 17px;
 }
 .trial {
-  background: #ff9500;
+  background: var(--saffron);
+  color: white;
 }
 .trial button {
   background: white;
+  color: black;
 }
 .trial h1 {
   margin-top: 17px;
 }
 .trial p {
   margin-bottom: 0;
-  color: #000;
+  color: white;
 }
 em {
   font: 14px Bold;
@@ -480,7 +492,7 @@ td span:not(.tag) {
 }
 td button {
   background: white;
-  border: 2px solid #ff9500;
+  border: 2px solid var(--saffron);
   font-size: 12px;
 }
 th {
@@ -501,10 +513,12 @@ th {
 .online,
 .completed,
 .paid,
+.cash,
 .settled,
 .resolved {
   background: #18734d;
 }
+.applied,
 .searching,
 .offered,
 .pending,
@@ -512,8 +526,8 @@ th {
 .accepted,
 .arrived,
 .started {
-  background: #ff9500;
-  color: #000;
+  background: var(--saffron);
+  color: white;
 }
 .cancelled,
 .open,
@@ -530,13 +544,14 @@ th {
   color: #4d4d4d;
 }
 .primary {
-  background: #ff9500;
+  background: var(--saffron);
+  color: white;
   min-height: 46px;
   padding: 12px 21px;
   font: 14px Heavy;
 }
 .primary:hover {
-  background: #f58a00;
+  background: #d94f00;
 }
 .toast,
 .toast:hover {
@@ -579,7 +594,7 @@ article select {
   min-height: 43px;
 }
 input[type="checkbox"] {
-  accent-color: #ff9500;
+  accent-color: var(--saffron);
   min-height: 0;
   width: 17px;
   height: 17px;
@@ -603,8 +618,8 @@ input[type="checkbox"] {
   border: 1px solid #c4c4c4;
 }
 .choices button.selected {
-  border-color: #ff9500;
-  box-shadow: inset 0 0 0 2px #ff9500;
+  border-color: var(--saffron);
+  box-shadow: inset 0 0 0 2px var(--saffron);
 }
 .save {
   display: flex;

@@ -31,7 +31,7 @@ import {
   active,
   km,
 } from "../src/data";
-import { Vehicle, ink, muted, RoadArt } from "../src/Art";
+import { Vehicle, RoadArt } from "../src/Art";
 const tabs = [
   ["Overview", Chart],
   ["Rides", Route],
@@ -175,7 +175,7 @@ function Config({ b, save }: { b: Board; save: Ask }) {
       </section>
       <div className="save">
         <button className="primary">
-          <Check size={17} color={ink} />
+          <Check size={17} color="currentColor" />
           Save settings
         </button>
       </div>
@@ -195,7 +195,8 @@ function RiderForm({
 }) {
   const [kind, set] = useState(u.vehicle || "Bike"),
     [plate, edit] = useState(u.plate),
-    [vendor, link] = useState(u.vendor);
+    [vendor, link] = useState(u.vendor),
+    [reason, explain] = useState("");
   return (
     <form
       className="drawer"
@@ -214,12 +215,22 @@ function RiderForm({
       <div className="row">
         <h2>{u.name}</h2>
         <button type="button" onClick={close} aria-label="Close">
-          <X size={18} color={ink} />
+          <X size={18} color="currentColor" />
         </button>
       </div>
       <p>
-        {u.phone} · {u.approved ? "Rider approved" : "Customer"}
+        {u.phone} ·{" "}
+        {u.approved
+          ? "Rider approved"
+          : u.applied
+            ? `Applied ${date(u.applied)}, ${clock(u.applied)} IST`
+            : "Customer"}
       </p>
+      {u.licence && (
+        <p>
+          Driving licence <b>{u.licence}</b>
+        </p>
+      )}
       <div className="choices">
         {categories.map((k) => (
           <button
@@ -268,6 +279,27 @@ function RiderForm({
         >
           Suspend rider access
         </button>
+      )}
+      {u.applied > 0 && (
+        <>
+          <label>
+            If you decline, tell them why
+            <input
+              maxLength={200}
+              value={reason}
+              placeholder="The licence number does not match"
+              onChange={(e) => explain(e.target.value)}
+            />
+          </label>
+          <button
+            className="danger"
+            type="button"
+            disabled={!reason.trim()}
+            onClick={() => save({ op: "decline", id: u.id, reason })}
+          >
+            Decline application
+          </button>
+        </>
       )}
     </form>
   );
@@ -399,7 +431,10 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
   const users = b.users,
     rides = b.rides,
     tx = b.payments,
-    unresolved = rides.filter((r) => r.issue && !r.resolved);
+    waitingFor: Record<number, number> = {
+      2: users.filter((u) => u.applied).length,
+      4: rides.filter((r) => r.issue && !r.resolved).length,
+    };
   const riderName = (id: string) =>
     users.find((x) => x.id === id)?.name ||
     (id ? "Deleted account" : "Unassigned");
@@ -436,9 +471,9 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
       matches(p.id, p.ride, riderName(p.user), p.utr, p.order, p.state) &&
       (!filter || p.user === filter),
   );
-  const people = users.filter((u) =>
-    matches(u.name, u.phone, u.plate, u.vehicle),
-  );
+  const people = users
+    .filter((u) => matches(u.name, u.phone, u.plate, u.vehicle))
+    .sort((a, b) => b.applied - a.applied);
   const empty = (n: number) =>
     !n ? (
       <tr>
@@ -462,9 +497,9 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
             onClick={() => nav(i)}
             className={i === tab ? "chosen" : ""}
           >
-            <Icon size={18} color={i === tab ? ink : muted} />
+            <Icon size={18} color="currentColor" />
             {t}
-            {i === 4 && unresolved.length > 0 && <b>{unresolved.length}</b>}
+            {waitingFor[i] > 0 && <b>{waitingFor[i]}</b>}
           </button>
         ))}
       </aside>
@@ -475,7 +510,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
             <h1>{tab ? tabs[tab][0] : "Ride overview"}</h1>
           </div>
           <button className="refresh" onClick={sync}>
-            <RefreshCw color={ink} size={15} />
+            <RefreshCw color="currentColor" size={15} />
             {clock(b.now)} IST
           </button>
         </div>
@@ -485,7 +520,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
               {stats.map(([label, n, Icon], i) => (
                 <button key={label} onClick={() => nav([1, 2, 3, 3][i])}>
                   <span>
-                    <Icon color={!i ? ink : muted} size={17} />
+                    <Icon color="currentColor" size={17} />
                     {label}
                   </span>
                   <strong>{n}</strong>
@@ -503,7 +538,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <div className="row">
                   <h2>Available fleet</h2>
                   <button onClick={() => nav(2)}>
-                    Manage <ArrowUpRight size={16} color={ink} />
+                    Manage <ArrowUpRight size={16} color="currentColor" />
                   </button>
                 </div>
                 <div className="fleet">
@@ -532,7 +567,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <div className="row">
                   <h2>Rider pass</h2>
                   <button onClick={() => nav(5)}>
-                    Edit <SlidersHorizontal size={16} color={ink} />
+                    Edit <SlidersHorizontal size={16} color="currentColor" />
                   </button>
                 </div>
                 <h1>
@@ -556,7 +591,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <>
                   <h2>Latest rides</h2>
                   <button onClick={() => nav(1)}>
-                    All rides <ArrowRight color={ink} size={16} />
+                    All rides <ArrowRight color="currentColor" size={16} />
                   </button>
                 </>
               ) : (
@@ -603,7 +638,14 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <thead>
                   <tr>
                     {(tab === 2
-                      ? ["Account", "Access", "Vehicle", "Pass ends", "Action"]
+                      ? [
+                          "Account",
+                          "Access",
+                          "Vehicle",
+                          "Rating",
+                          "Pass ends",
+                          "Action",
+                        ]
                       : tab === 3
                         ? [
                             "Time",
@@ -655,7 +697,9 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                                   ? u.online
                                     ? "online"
                                     : "offline"
-                                  : "customer"
+                                  : u.applied
+                                    ? "applied"
+                                    : "customer"
                               }
                             />
                           </td>
@@ -664,12 +708,22 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                             <span>{u.plate}</span>
                           </td>
                           <td>
+                            {u.rating.count ? u.rating.stars.toFixed(1) : "—"}
+                            {u.rating.count > 0 && (
+                              <span>{u.rating.count} ratings</span>
+                            )}
+                          </td>
+                          <td>
                             {u.until ? date(u.until) : "—"}
                             {u.until > 0 && <span>{clock(u.until)} IST</span>}
                           </td>
                           <td>
                             <button onClick={() => edit(u)}>
-                              {u.approved ? "Manage" : "Assign rider"}
+                              {u.approved
+                                ? "Manage"
+                                : u.applied
+                                  ? "Review"
+                                  : "Assign rider"}
                             </button>
                           </td>
                         </tr>
@@ -765,7 +819,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                               aria-label="View ride"
                               onClick={() => detail(r.id)}
                             >
-                              <ChevronRight color={ink} size={17} />
+                              <ChevronRight color="currentColor" size={17} />
                             </button>
                           </td>
                         </tr>
@@ -801,7 +855,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                   <div className="row">
                     <h2>Ride #{current.id.slice(-6)}</h2>
                     <button onClick={() => detail("")}>
-                      <X size={18} color={ink} />
+                      <X size={18} color="currentColor" />
                     </button>
                   </div>
                   <Tag v={current.status} />
@@ -824,12 +878,25 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                   </p>
                   {current.issue && <p>{current.issue}</p>}
                   {current.issue && !current.resolved && (
-                    <button
-                      className="primary"
-                      onClick={() => save({ op: "resolve", id: current.id })}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        save({
+                          op: "resolve",
+                          id: current.id,
+                          reply: new FormData(e.currentTarget).get("reply"),
+                        });
+                      }}
                     >
-                      Resolve issue
-                    </button>
+                      <input
+                        name="reply"
+                        required
+                        maxLength={250}
+                        aria-label="Reply to the person who reported it"
+                        placeholder="Reply, sent to the person who reported it"
+                      />
+                      <button className="primary">Reply and resolve</button>
+                    </form>
                   )}
                   {current.reason && <p>{current.reason}</p>}
                   {active(current) && current.status !== "started" && (
@@ -893,7 +960,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
       {(msg || waiting) && (
         <button className="toast" onClick={() => notice("")}>
           {waiting ? "Saving…" : msg}
-          <X color={ink} size={16} />
+          <X color="currentColor" size={16} />
         </button>
       )}
     </main>

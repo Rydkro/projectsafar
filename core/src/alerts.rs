@@ -33,6 +33,7 @@ impl User {
     pub fn public(&self, admin: bool) -> Value {
         let mut v = json!(self);
         v["alerts"] = json!(!self.token.is_empty());
+        v["rating"] = self.rating();
         let obj = v.as_object_mut().unwrap();
         obj.remove("token");
         if admin {
@@ -105,7 +106,7 @@ impl Board {
                             0,
                         ))
                     }
-                    "Ride complete. Pay with Cashfree."
+                    "Ride complete. Pay your rider in cash, or online in the app."
                 }
                 "unmatched" => "No rider accepted. You can try again.",
                 "cancelled" => {
@@ -151,6 +152,14 @@ impl Board {
                     "Pass active",
                     format!("₹{} paid · {} days added.", p.amount, p.days),
                     String::new(),
+                    0,
+                ))
+            } else if p.state == "cash" {
+                updates.push((
+                    p.payer.clone(),
+                    "Payment confirmed",
+                    format!("Your rider received ₹{} in cash.", p.amount),
+                    p.ride.clone(),
                     0,
                 ))
             } else if p.state == "settled" {
