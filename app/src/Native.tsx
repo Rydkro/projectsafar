@@ -113,6 +113,8 @@ async function watch(on: (p: Point) => void, fail: () => void) {
 async function enable() {
   if (expoGo) throw Error("Push requires a development build.");
   const N = await import("expo-notifications");
+  // The open app rings and lists updates by itself, so a push on top would ring twice
+  N.setNotificationHandler(null);
   await N.setNotificationChannelAsync("rides", {
     name: "Ride updates",
     importance: N.AndroidImportance.HIGH,

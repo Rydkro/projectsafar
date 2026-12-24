@@ -4,6 +4,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   TextInput,
+  TextInputInstance,
   TextInputProps,
   Pressable,
   View,
@@ -178,7 +179,7 @@ export function Btn({
 }
 /** autoFocus alone leaves Android's keyboard closed when the field before it has just gone */
 function useOpen(open: boolean) {
-  const ref = useRef<TextInput>(null);
+  const ref = useRef<TextInputInstance>(null);
   useEffect(() => {
     if (!open) return;
     const wait = setTimeout(() => ref.current?.focus(), 300);
