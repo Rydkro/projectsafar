@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "scripts": {
+    "dev": "bash local/start.sh",
+    "dev:fresh": "bash local/start.sh --fresh",
+    "app": "bash local/app.sh",
+    "test": "PATH=\"$HOME/.cargo/bin:$PATH\" && cargo test --manifest-path core/Cargo.toml --locked && cargo test --manifest-path api/Cargo.toml --locked && cd app && npm run check",
+    "test:local": "bash local/test.sh",
+    "prod:check": "bash prod/start.sh --check",
+    "prod": "bash prod/start.sh",
+    "prod:live": "bash prod/start.sh --live",
+    "prod:backup": "bash prod/start.sh --backup"
+  }
+}

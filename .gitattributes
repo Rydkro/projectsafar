@@ -1,0 +1,4 @@
+# A clone on Windows must not give the shell scripts Windows line endings
+* text=auto eol=lf
+*.cmd eol=crlf
+*.ps1 eol=crlf

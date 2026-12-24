@@ -1,0 +1,10 @@
+**/node_modules
+**/target
+**/.expo
+**/dist
+**/.env*
+**/google-services.json
+**/GoogleService-Info.plist
+.git
+.mysql
+backups

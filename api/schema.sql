@@ -1,0 +1,25 @@
+CREATE TABLE IF NOT EXISTS accounts (
+id VARCHAR(64) PRIMARY KEY, body JSON NOT NULL,
+phone VARCHAR(16) GENERATED ALWAYS AS (body->>'$.phone') STORED UNIQUE,
+vendor_id VARCHAR(100) GENERATED ALWAYS AS (NULLIF(body->>'$.vendor','')) STORED UNIQUE
+);
+CREATE TABLE IF NOT EXISTS rides (
+seq BIGINT AUTO_INCREMENT PRIMARY KEY, id VARCHAR(64) UNIQUE NOT NULL, body JSON NOT NULL,
+customer_id VARCHAR(64) GENERATED ALWAYS AS (body->>'$.customer') STORED,
+rider_id VARCHAR(64) GENERATED ALWAYS AS (body->>'$.rider') STORED,
+status VARCHAR(32) GENERATED ALWAYS AS (body->>'$.status') STORED,
+INDEX(customer_id,seq), INDEX(rider_id,seq), INDEX(status,seq)
+);
+CREATE TABLE IF NOT EXISTS transactions (
+seq BIGINT AUTO_INCREMENT PRIMARY KEY,id VARCHAR(64) NOT NULL UNIQUE, body JSON NOT NULL,
+rider_id VARCHAR(64) GENERATED ALWAYS AS (body->>'$.user') STORED,
+ride_id VARCHAR(64) GENERATED ALWAYS AS (NULLIF(body->>'$.ride','')) STORED UNIQUE,
+amount_inr BIGINT GENERATED ALWAYS AS (CAST(body->>'$.amount' AS UNSIGNED)) STORED,
+state VARCHAR(32) GENERATED ALWAYS AS (body->>'$.state') STORED,
+payer_id VARCHAR(64) GENERATED ALWAYS AS (body->>'$.payer') STORED,INDEX(payer_id,seq),INDEX(rider_id,seq),INDEX(state,seq)
+);
+CREATE TABLE IF NOT EXISTS events (
+id BIGINT AUTO_INCREMENT PRIMARY KEY,entity_id VARCHAR(64),event_type VARCHAR(40),details JSON NOT NULL,created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3),INDEX(entity_id,id), INDEX(created_at,id), INDEX(event_type,id)
+);
+CREATE TABLE IF NOT EXISTS settings (id INT PRIMARY KEY,body JSON NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (id CHAR(64) PRIMARY KEY,account_id VARCHAR(64) NOT NULL,expires BIGINT NOT NULL,INDEX(account_id),INDEX(expires));

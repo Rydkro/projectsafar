@@ -1,0 +1,901 @@
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Banknote,
+  Bell,
+  Chart,
+  Check,
+  ChevronRight,
+  MapPinned,
+  RefreshCw,
+  Route,
+  Scooter,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+  Wallet,
+  X,
+} from "../src/Icons";
+import Zones from "./Zones";
+import Metrics from "./Metrics";
+import Avatar from "../src/Avatar";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Board,
+  User,
+  Settings,
+  Kind,
+  Ask,
+  date,
+  clock,
+  active,
+  km,
+} from "../src/data";
+import { Vehicle, ink, muted, RoadArt } from "../src/Art";
+const tabs = [
+  ["Overview", Chart],
+  ["Rides", Route],
+  ["Riders", Users],
+  ["Transactions", Wallet],
+  ["Support", ShieldCheck],
+  ["Settings", SlidersHorizontal],
+  ["Notifications", Bell],
+  ["Zones", MapPinned],
+] as const;
+const categories: Kind[] = ["Bike", "Auto", "Cab"];
+function Tag({ v }: { v: string }) {
+  return <span className={"tag " + v}>{v}</span>;
+}
+function Config({ b, save }: { b: Board; save: Ask }) {
+  const [a, form] = useState({
+    ...b.settings,
+    price: b.price,
+    days: b.days,
+    radii: b.settings.steps.join(", "),
+  });
+  function num(
+    k:
+      | "price"
+      | "days"
+      | "pickup_speed"
+      | "min_eta"
+      | "trial"
+      | "quote_ttl"
+      | "confirm_seconds",
+    label: string,
+    lo: number,
+    hi: number,
+  ) {
+    return (
+      <label>
+        {label}
+        <input
+          type="number"
+          min={lo}
+          max={hi}
+          value={a[k]}
+          required
+          onChange={(e) => form({ ...a, [k]: +e.target.value })}
+        />
+      </label>
+    );
+  }
+  return (
+    <form
+      className="config"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save({
+          op: "settings",
+          price: a.price,
+          days: a.days,
+          settings: { ...a, steps: a.radii.split(",").map(Number) },
+        });
+      }}
+    >
+      <section>
+        <h2>Rider offers</h2>
+        <p>
+          New approvals get one trial. Existing passes keep their original
+          dates.
+        </p>
+        <div className="fields">
+          {num("trial", "Free trial · days", 0, 365)}
+          {num("price", "Pass price · ₹", 1, 100000)}
+          {num("days", "Pass length · days", 1, 365)}
+        </div>
+      </section>
+      <section>
+        <h2>Ride matching</h2>
+        <p>
+          Search starts at pickup and expands in stages. The final radius is 5
+          km. Each rider has 20 seconds to respond.
+        </p>
+        <div className="fields">
+          <label>
+            Search radii · km
+            <input
+              required
+              value={a.radii}
+              onChange={(e) => form({ ...a, radii: e.target.value })}
+            />
+          </label>
+
+          {num("quote_ttl", "Fare validity · seconds", 30, 600)}
+          {num("confirm_seconds", "Customer confirmation · seconds", 15, 180)}
+          {num("pickup_speed", "Estimated pickup speed · km/h", 1, 90)}
+          {num("min_eta", "Minimum pickup ETA · min", 1, 30)}
+        </div>
+      </section>
+      <section>
+        <h2>Availability</h2>
+        <p>Manage prices under Zones. Pausing stops new bookings.</p>
+        <div className="fields">
+          <label>
+            Booking status
+            <select
+              value={a.bookings ? "open" : "paused"}
+              onChange={(e) =>
+                form({ ...a, bookings: e.target.value === "open" })
+              }
+            >
+              <option value="open">Open</option>
+              <option value="paused">Paused</option>
+            </select>
+          </label>
+        </div>
+        <div className="choices">
+          {categories.map((k) => (
+            <label key={k}>
+              <input
+                type="checkbox"
+                checked={a.vehicles.includes(k)}
+                onChange={() =>
+                  form({
+                    ...a,
+                    vehicles: a.vehicles.includes(k)
+                      ? a.vehicles.filter((x) => x !== k)
+                      : [...a.vehicles, k],
+                  })
+                }
+              />
+              {k}
+            </label>
+          ))}
+        </div>
+        <label>
+          Customer and rider notice
+          <input
+            maxLength={120}
+            value={a.message}
+            placeholder="Optional service announcement"
+            onChange={(e) => form({ ...a, message: e.target.value })}
+          />
+        </label>
+      </section>
+      <div className="save">
+        <button className="primary">
+          <Check size={17} color={ink} />
+          Save settings
+        </button>
+      </div>
+    </form>
+  );
+}
+function RiderForm({
+  u,
+  save,
+  close,
+  demo,
+}: {
+  u: User;
+  save: Ask;
+  close: () => void;
+  demo: boolean;
+}) {
+  const [kind, set] = useState(u.vehicle || "Bike"),
+    [plate, edit] = useState(u.plate),
+    [vendor, link] = useState(u.vendor);
+  return (
+    <form
+      className="drawer"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save({
+          op: "grant",
+          id: u.id,
+          approved: true,
+          plate,
+          vendor,
+          vehicle: kind,
+        });
+      }}
+    >
+      <div className="row">
+        <h2>{u.name}</h2>
+        <button type="button" onClick={close} aria-label="Close">
+          <X size={18} color={ink} />
+        </button>
+      </div>
+      <p>
+        {u.phone} · {u.approved ? "Rider approved" : "Customer"}
+      </p>
+      <div className="choices">
+        {categories.map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={k === kind ? "selected" : ""}
+            onClick={() => set(k)}
+          >
+            <Vehicle w={61} kind={k} />
+            {k}
+          </button>
+        ))}
+      </div>
+      <label>
+        Vehicle registration
+        <input
+          placeholder="HR 20 XX 1234"
+          required
+          minLength={5}
+          value={plate}
+          onChange={(e) => edit(e.target.value)}
+        />
+      </label>
+      {!demo && (
+        <label>
+          Cashfree vendor ID
+          <input
+            value={vendor}
+            required
+            onChange={(e) => link(e.target.value)}
+          />
+        </label>
+      )}
+      <label className="verify">
+        <input required type="checkbox" />I checked the licence, registration,
+        insurance and vendor identity.
+      </label>
+      <button className="primary">
+        {u.approved ? "Save rider" : "Approve rider"}
+      </button>
+      {u.approved && (
+        <button
+          className="danger"
+          type="button"
+          onClick={() => save({ op: "grant", id: u.id, approved: false })}
+        >
+          Suspend rider access
+        </button>
+      )}
+    </form>
+  );
+}
+function Broadcast({
+  save,
+  demo,
+  waiting,
+}: {
+  save: Ask;
+  demo: boolean;
+  waiting: boolean;
+}) {
+  return (
+    <form
+      className="config"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget,
+          data = new FormData(form);
+        if (
+          await save({
+            op: "announce",
+            title: data.get("title"),
+            body: data.get("body"),
+            audience: data.get("audience"),
+          })
+        )
+          form.reset();
+      }}
+    >
+      <section className="broadcast">
+        <h2>New announcement</h2>
+        <p>Goes to the selected inboxes and devices with push enabled.</p>
+        <label>
+          Audience
+          <select name="audience">
+            <option value="riders">Approved riders</option>
+            <option value="customers">Customers without rider access</option>
+            <option value="all">All accounts</option>
+          </select>
+        </label>
+        <label>
+          Title
+          <input name="title" required maxLength={60} />
+        </label>
+        <label>
+          Message
+          <input name="body" required maxLength={120} />
+        </label>
+        <label className="verify">
+          <input type="checkbox" required />I checked the audience and message.
+        </label>
+        <button className="primary" disabled={waiting}>
+          {demo ? "Simulate announcement" : "Send now"}
+        </button>
+      </section>
+    </form>
+  );
+}
+export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
+  const [b, set] = useState<Board>(),
+    [tab, choose] = useState(0),
+    [needle, search] = useState(""),
+    [msg, notice] = useState(""),
+    [user, edit] = useState<User>(),
+    [ride, detail] = useState(""),
+    [filter, apply] = useState(""),
+    [waiting, wait] = useState(false);
+  const lost = useRef("");
+  async function sync() {
+    try {
+      set(await ask({ op: "snapshot" }));
+      const old = lost.current;
+      lost.current = "";
+      if (old) notice((m) => (m === old ? "" : m));
+    } catch (e: any) {
+      lost.current = e.message;
+      notice(e.message);
+    }
+  }
+  useEffect(() => {
+    sync();
+    const h = setInterval(sync, demo ? 1500 : 10000);
+    return () => clearInterval(h);
+  }, []);
+  useEffect(() => {
+    if (
+      msg === "Zone saved" ||
+      msg === "Updated successfully" ||
+      msg === "Settings saved"
+    ) {
+      const timer = setTimeout(() => notice(""), 2700);
+      return () => clearTimeout(timer);
+    }
+  }, [msg]);
+  function nav(i: number) {
+    choose(i);
+    search("");
+    apply("");
+    notice("");
+    edit(undefined);
+    detail("");
+  }
+  const save: Ask = async (v) => {
+    wait(true);
+    try {
+      const reply = await ask(v);
+      await sync();
+      edit(undefined);
+      detail("");
+      notice(
+        v.op === "zone"
+          ? "Zone saved"
+          : v.op === "settings"
+            ? "Settings saved"
+            : reply?.paid === false
+              ? "Not paid yet"
+              : "Updated successfully",
+      );
+      return true;
+    } catch (e: any) {
+      notice(e.message);
+    } finally {
+      wait(false);
+    }
+  };
+  if (!b) return <div className="loading">{msg || "Loading operations…"}</div>;
+  const users = b.users,
+    rides = b.rides,
+    tx = b.payments,
+    unresolved = rides.filter((r) => r.issue && !r.resolved);
+  const riderName = (id: string) =>
+    users.find((x) => x.id === id)?.name ||
+    (id ? "Deleted account" : "Unassigned");
+  const live = users.filter((u) => u.online),
+    sums = (fare: boolean) =>
+      tx
+        .filter((x) => x.paid && !!x.ride === fare)
+        .reduce((s, t) => s + t.amount, 0);
+  const stats = [
+    ["Active rides", rides.filter(active).length, Route],
+    ["Online riders", live.length, Scooter],
+    ["Fares collected", "₹" + sums(true), Banknote],
+    ["Pass revenue", "₹" + sums(false), Wallet],
+  ] as const;
+  const matches = (...v: string[]) =>
+    v.join(" ").toLowerCase().includes(needle.trim().toLowerCase());
+  const found = rides.filter(
+    (r) =>
+      (tab !== 4 || r.issue) &&
+      matches(
+        r.id,
+        r.passenger,
+        r.driver?.name || "",
+        r.from.label,
+        r.to.label,
+        r.status,
+        r.issue,
+      ) &&
+      (!filter || r.status === filter),
+  );
+  const current = rides.find((r) => r.id === ride);
+  const list = tx.filter(
+    (p) =>
+      matches(p.id, p.ride, riderName(p.user), p.utr, p.order, p.state) &&
+      (!filter || p.user === filter),
+  );
+  const people = users.filter((u) =>
+    matches(u.name, u.phone, u.plate, u.vehicle),
+  );
+  const empty = (n: number) =>
+    !n ? (
+      <tr>
+        <td colSpan={7} className="empty">
+          {needle || filter
+            ? "No matching records"
+            : tab === 4
+              ? "No issues reported"
+              : tab === 3
+                ? "Fares and passes will appear here."
+                : "New ride requests will appear here."}
+        </td>
+      </tr>
+    ) : null;
+  return (
+    <main>
+      <aside>
+        {tabs.map(([t, Icon], i) => (
+          <button
+            key={t}
+            onClick={() => nav(i)}
+            className={i === tab ? "chosen" : ""}
+          >
+            <Icon size={18} color={i === tab ? ink : muted} />
+            {t}
+            {i === 4 && unresolved.length > 0 && <b>{unresolved.length}</b>}
+          </button>
+        ))}
+      </aside>
+      <article>
+        <div className="row">
+          <div>
+            <small>{demo ? "DEMO WORKSPACE" : "OPERATIONS"}</small>
+            <h1>{tab ? tabs[tab][0] : "Ride overview"}</h1>
+          </div>
+          <button className="refresh" onClick={sync}>
+            <RefreshCw color={ink} size={15} />
+            {clock(b.now)} IST
+          </button>
+        </div>
+        {tab === 0 && (
+          <>
+            <div className="stats">
+              {stats.map(([label, n, Icon], i) => (
+                <button key={label} onClick={() => nav([1, 2, 3, 3][i])}>
+                  <span>
+                    <Icon color={!i ? ink : muted} size={17} />
+                    {label}
+                  </span>
+                  <strong>{n}</strong>
+                  {!i && (
+                    <div className="art">
+                      <RoadArt />
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+            {demo && <Metrics ask={ask} />}
+            <div className="summary">
+              <section>
+                <div className="row">
+                  <h2>Available fleet</h2>
+                  <button onClick={() => nav(2)}>
+                    Manage <ArrowUpRight size={16} color={ink} />
+                  </button>
+                </div>
+                <div className="fleet">
+                  {categories.map((k) => (
+                    <div key={k}>
+                      <Vehicle kind={k} w={73} />
+                      <span>
+                        {k}
+                        <strong>
+                          {
+                            live.filter(
+                              (u) =>
+                                u.vehicle === k &&
+                                !rides.some(
+                                  (r) => r.rider === u.id && active(r),
+                                ),
+                            ).length
+                          }
+                        </strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <section className="trial">
+                <div className="row">
+                  <h2>Rider pass</h2>
+                  <button onClick={() => nav(5)}>
+                    Edit <SlidersHorizontal size={16} color={ink} />
+                  </button>
+                </div>
+                <h1>
+                  ₹{b.price} <em>/ {b.days} days</em>
+                </h1>
+                <p>{b.settings.trial} days free · 0% ride commission</p>
+              </section>
+            </div>
+          </>
+        )}
+        {tab === 7 ? (
+          <Zones settings={b.settings} save={save} waiting={waiting} />
+        ) : tab === 6 ? (
+          <Broadcast save={save} demo={demo} waiting={waiting} />
+        ) : tab === 5 ? (
+          <Config b={b} save={save} />
+        ) : (
+          <section className="tablebox">
+            <div className="row title">
+              {tab === 0 ? (
+                <>
+                  <h2>Latest rides</h2>
+                  <button onClick={() => nav(1)}>
+                    All rides <ArrowRight color={ink} size={16} />
+                  </button>
+                </>
+              ) : (
+                <>
+                  <input
+                    value={needle}
+                    placeholder="Search records"
+                    onChange={(e) => search(e.target.value)}
+                  />
+                  {tab === 3 ? (
+                    <select
+                      value={filter}
+                      onChange={(e) => apply(e.target.value)}
+                    >
+                      <option value="">All riders</option>
+                      {users
+                        .filter((u) => u.vehicle)
+                        .map((u) => (
+                          <option value={u.id} key={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    tab !== 2 && (
+                      <select
+                        value={filter}
+                        onChange={(e) => apply(e.target.value)}
+                      >
+                        <option value="">All statuses</option>
+                        {Array.from(new Set(rides.map((r) => r.status))).map(
+                          (k) => (
+                            <option key={k}>{k}</option>
+                          ),
+                        )}
+                      </select>
+                    )
+                  )}
+                </>
+              )}
+            </div>
+            <div className="scroller">
+              <table>
+                <thead>
+                  <tr>
+                    {(tab === 2
+                      ? ["Account", "Access", "Vehicle", "Pass ends", "Action"]
+                      : tab === 3
+                        ? [
+                            "Time",
+                            "Rider",
+                            "Transaction",
+                            "Amount",
+                            "Status",
+                            "Reference",
+                            "Action",
+                          ]
+                        : [
+                            "Trip",
+                            "Customer",
+                            "Rider",
+                            tab === 4 ? "Issue" : "Destination",
+                            "Fare",
+                            "Status",
+                            "",
+                          ]
+                    ).map((v, i) => (
+                      <th key={i}>{v}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {tab === 2 ? (
+                    <>
+                      {people.map((u) => (
+                        <tr key={u.id}>
+                          <td>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 10,
+                              }}
+                            >
+                              {demo && <Avatar id={u.id} />}
+                              <div>
+                                {u.name}
+                                <span>{u.phone}</span>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <Tag
+                              v={
+                                u.approved
+                                  ? u.online
+                                    ? "online"
+                                    : "offline"
+                                  : "customer"
+                              }
+                            />
+                          </td>
+                          <td>
+                            {u.vehicle || "—"}
+                            <span>{u.plate}</span>
+                          </td>
+                          <td>
+                            {u.until ? date(u.until) : "—"}
+                            {u.until > 0 && <span>{clock(u.until)} IST</span>}
+                          </td>
+                          <td>
+                            <button onClick={() => edit(u)}>
+                              {u.approved ? "Manage" : "Assign rider"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {empty(people.length)}
+                    </>
+                  ) : tab === 3 ? (
+                    <>
+                      {list.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            {date(p.created)}
+                            <span>{clock(p.created)}</span>
+                          </td>
+                          <td>{riderName(p.user)}</td>
+                          <td>
+                            {p.ride ? "Ride fare" : "Rider pass"}
+                            <span title={p.id}>#{p.id.slice(-8)}</span>
+                          </td>
+                          <td>₹{p.amount}</td>
+                          <td>
+                            <Tag v={p.state} />
+                          </td>
+                          <td>
+                            {p.utr || p.order || "—"}
+                            {!!p.extra?.length && (
+                              <span>
+                                Paid twice · refund {p.extra.join(", ")}
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            {p.ride && p.state === "pending" && (
+                              <button
+                                onClick={() =>
+                                  confirm(
+                                    `Waive this ₹${p.amount} fare? The rider will not be paid for it.`,
+                                  ) && save({ op: "waive", id: p.id })
+                                }
+                              >
+                                Waive
+                              </button>
+                            )}
+                            {demo ? (
+                              p.state === "settling" ? (
+                                <button
+                                  onClick={() => save({ op: "bank", id: p.id })}
+                                >
+                                  Simulate settlement
+                                </button>
+                              ) : (
+                                "—"
+                              )
+                            ) : !p.paid || p.state === "settling" ? (
+                              <button
+                                onClick={() => save({ op: "verify", id: p.id })}
+                              >
+                                Reconcile
+                              </button>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {empty(list.length)}
+                    </>
+                  ) : (
+                    <>
+                      {found.slice(0, tab ? undefined : 6).map((r) => (
+                        <tr key={r.id}>
+                          <td>
+                            #{r.id.slice(-6)}
+                            <span>{clock(r.created)}</span>
+                          </td>
+                          <td>{r.passenger}</td>
+                          <td>{riderName(r.rider)}</td>
+                          <td>{tab === 4 ? r.issue : r.to.label}</td>
+                          <td>₹{r.fare.amount}</td>
+                          <td>
+                            <Tag
+                              v={
+                                tab === 4
+                                  ? r.resolved
+                                    ? "resolved"
+                                    : "open"
+                                  : r.status
+                              }
+                            />
+                          </td>
+                          <td>
+                            <button
+                              aria-label="View ride"
+                              onClick={() => detail(r.id)}
+                            >
+                              <ChevronRight color={ink} size={17} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {empty(found.length)}
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </article>
+      {(user || current) && (
+        <div
+          className="overlay"
+          onClick={() => {
+            edit(undefined);
+            detail("");
+          }}
+        >
+          <div onClick={(e) => e.stopPropagation()}>
+            {user ? (
+              <RiderForm
+                u={user}
+                save={save}
+                close={() => edit(undefined)}
+                demo={demo}
+              />
+            ) : (
+              current && (
+                <section className="drawer">
+                  <div className="row">
+                    <h2>Ride #{current.id.slice(-6)}</h2>
+                    <button onClick={() => detail("")}>
+                      <X size={18} color={ink} />
+                    </button>
+                  </div>
+                  <Tag v={current.status} />
+                  <h2>
+                    {current.from.label} → {current.to.label}
+                  </h2>
+                  <p>
+                    {km(current.fare)} · ₹{current.fare.amount} ·{" "}
+                    {current.fare.vehicle} ·{" "}
+                    {current.fare.zone || "Legacy trip"} ·{" "}
+                    {current.fare.unit === "km"
+                      ? "Distance"
+                      : current.fare.units +
+                        " " +
+                        current.fare.unit +
+                        " package"}
+                  </p>
+                  <p>
+                    {current.passenger} · {riderName(current.rider)}
+                  </p>
+                  {current.issue && <p>{current.issue}</p>}
+                  {current.issue && !current.resolved && (
+                    <button
+                      className="primary"
+                      onClick={() => save({ op: "resolve", id: current.id })}
+                    >
+                      Resolve issue
+                    </button>
+                  )}
+                  {current.reason && <p>{current.reason}</p>}
+                  {active(current) && current.status !== "started" && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        save({
+                          op: "cancel",
+                          id: current.id,
+                          reason: new FormData(e.currentTarget).get("reason"),
+                        });
+                      }}
+                    >
+                      <input
+                        name="reason"
+                        required
+                        placeholder="Cancellation reason"
+                      />
+                      <button className="danger">Cancel ride</button>
+                    </form>
+                  )}
+                  {current.status === "started" && (
+                    // Enter must not pick between charging and not charging
+                    <form onSubmit={(e) => e.preventDefault()}>
+                      <input
+                        name="reason"
+                        required
+                        maxLength={250}
+                        aria-label="Reason for ending"
+                        placeholder="Reason for ending"
+                      />
+                      {[true, false].map((charge) => (
+                        <button
+                          key={String(charge)}
+                          type="button"
+                          className={charge ? "primary" : "danger"}
+                          onClick={(e) => {
+                            const form = e.currentTarget.form!;
+                            if (form.reportValidity())
+                              save({
+                                op: "end",
+                                id: current.id,
+                                charge,
+                                reason: new FormData(form).get("reason"),
+                              });
+                          }}
+                        >
+                          {charge
+                            ? `End · charge ₹${current.fare.amount}`
+                            : "End · no charge"}
+                        </button>
+                      ))}
+                    </form>
+                  )}
+                </section>
+              )
+            )}
+          </div>
+        </div>
+      )}
+      {(msg || waiting) && (
+        <button className="toast" onClick={() => notice("")}>
+          {waiting ? "Saving…" : msg}
+          <X color={ink} size={16} />
+        </button>
+      )}
+    </main>
+  );
+}
