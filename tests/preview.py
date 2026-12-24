@@ -158,6 +158,8 @@ with sync_playwright() as pw:
  click("Complete ride",".second")
  p.wait_for_timeout(1000)
  assert "Or pay your rider in cash" in left.inner_text()
+ click("Done",".second")
+ click("₹48 not paid yet",".second")
  click("I received ₹48 in cash",".second")
  p.wait_for_timeout(1000)
  assert "Paid in cash" in left.inner_text() and "Paid in cash" in right.inner_text()

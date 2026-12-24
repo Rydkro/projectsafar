@@ -488,6 +488,14 @@ export default function Mobile({
       date(r.updated) === date(b.now),
   );
   const earnings = today.reduce((n, r) => n + r.fare.amount, 0);
+  const due = b.payments.find(
+    (p) =>
+      p.ride && p.state === "pending" && (rider ? p.user : p.payer) === me.id,
+  );
+  function showDue() {
+    show(due!.ride);
+    open("receipt");
+  }
   const earned = (days: number) =>
     b.payments
       .filter(
@@ -910,6 +918,14 @@ export default function Mobile({
             />
           </Pressable>
         </Row>
+        {due && (
+          <Item
+            icon={Wallet}
+            title={`₹${due.amount} not paid yet`}
+            sub="Got it in cash? Confirm it, so your passenger can ride again."
+            on={showDue}
+          />
+        )}
         <View
           style={{
             backgroundColor: saffron,
@@ -981,27 +997,17 @@ export default function Mobile({
     );
   }
   function homeCustomer() {
-    const unpaid = b!.payments.find(
-      (p) => p.ride && p.payer === me!.id && p.state === "pending",
-    );
-    if (unpaid)
+    if (due)
       return (
         <View style={s.section}>
           <T n={22} b={800}>
             Previous payment due
           </T>
           <T c={muted}>
-            Pay ₹{unpaid.amount} to request your next ride. If you paid in cash,
-            ask your rider to confirm it.
+            Pay ₹{due.amount} to request your next ride. Paid in cash? Your
+            rider confirms it. If they forget, report a problem on the ride.
           </T>
-          <Btn
-            title="View ride"
-            arrow
-            on={() => {
-              show(unpaid.ride);
-              open("receipt");
-            }}
-          />
+          <Btn title="View ride" arrow on={showDue} />
         </View>
       );
     if (!b!.settings.bookings)
