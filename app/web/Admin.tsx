@@ -31,7 +31,7 @@ import {
   active,
   km,
 } from "../src/data";
-import { Vehicle, ink, muted, RoadArt } from "../src/Art";
+import { Vehicle, RoadArt } from "../src/Art";
 const tabs = [
   ["Overview", Chart],
   ["Rides", Route],
@@ -175,7 +175,7 @@ function Config({ b, save }: { b: Board; save: Ask }) {
       </section>
       <div className="save">
         <button className="primary">
-          <Check size={17} color={ink} />
+          <Check size={17} color="currentColor" />
           Save settings
         </button>
       </div>
@@ -215,7 +215,7 @@ function RiderForm({
       <div className="row">
         <h2>{u.name}</h2>
         <button type="button" onClick={close} aria-label="Close">
-          <X size={18} color={ink} />
+          <X size={18} color="currentColor" />
         </button>
       </div>
       <p>
@@ -497,7 +497,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
             onClick={() => nav(i)}
             className={i === tab ? "chosen" : ""}
           >
-            <Icon size={18} color={i === tab ? ink : muted} />
+            <Icon size={18} color="currentColor" />
             {t}
             {waitingFor[i] > 0 && <b>{waitingFor[i]}</b>}
           </button>
@@ -510,7 +510,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
             <h1>{tab ? tabs[tab][0] : "Ride overview"}</h1>
           </div>
           <button className="refresh" onClick={sync}>
-            <RefreshCw color={ink} size={15} />
+            <RefreshCw color="currentColor" size={15} />
             {clock(b.now)} IST
           </button>
         </div>
@@ -520,7 +520,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
               {stats.map(([label, n, Icon], i) => (
                 <button key={label} onClick={() => nav([1, 2, 3, 3][i])}>
                   <span>
-                    <Icon color={!i ? ink : muted} size={17} />
+                    <Icon color="currentColor" size={17} />
                     {label}
                   </span>
                   <strong>{n}</strong>
@@ -538,7 +538,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <div className="row">
                   <h2>Available fleet</h2>
                   <button onClick={() => nav(2)}>
-                    Manage <ArrowUpRight size={16} color={ink} />
+                    Manage <ArrowUpRight size={16} color="currentColor" />
                   </button>
                 </div>
                 <div className="fleet">
@@ -567,7 +567,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <div className="row">
                   <h2>Rider pass</h2>
                   <button onClick={() => nav(5)}>
-                    Edit <SlidersHorizontal size={16} color={ink} />
+                    Edit <SlidersHorizontal size={16} color="currentColor" />
                   </button>
                 </div>
                 <h1>
@@ -591,7 +591,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 <>
                   <h2>Latest rides</h2>
                   <button onClick={() => nav(1)}>
-                    All rides <ArrowRight color={ink} size={16} />
+                    All rides <ArrowRight color="currentColor" size={16} />
                   </button>
                 </>
               ) : (
@@ -819,7 +819,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                               aria-label="View ride"
                               onClick={() => detail(r.id)}
                             >
-                              <ChevronRight color={ink} size={17} />
+                              <ChevronRight color="currentColor" size={17} />
                             </button>
                           </td>
                         </tr>
@@ -855,7 +855,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                   <div className="row">
                     <h2>Ride #{current.id.slice(-6)}</h2>
                     <button onClick={() => detail("")}>
-                      <X size={18} color={ink} />
+                      <X size={18} color="currentColor" />
                     </button>
                   </div>
                   <Tag v={current.status} />
@@ -960,7 +960,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
       {(msg || waiting) && (
         <button className="toast" onClick={() => notice("")}>
           {waiting ? "Saving…" : msg}
-          <X color={ink} size={16} />
+          <X color="currentColor" size={16} />
         </button>
       )}
     </main>

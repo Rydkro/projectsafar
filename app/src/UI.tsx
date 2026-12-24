@@ -137,7 +137,7 @@ export function Btn({
   const size = useRef(new Animated.Value(1)).current;
   const main = disabled ? border : danger ? red : saffron,
     filled = !soft && !disabled;
-  const color = disabled ? muted : danger ? (soft ? red : "white") : ink;
+  const color = disabled ? muted : !soft ? "white" : danger ? red : ink;
   return (
     <Animated.View style={{ transform: [{ scale: size }] }}>
       <Pressable
@@ -241,7 +241,7 @@ export function Otp({
           >
             {!!value[i] && (
               <Rise pop>
-                <T n={25} b={800}>
+                <T n={25} b={800} c="white">
                   {value[i]}
                 </T>
               </Rise>

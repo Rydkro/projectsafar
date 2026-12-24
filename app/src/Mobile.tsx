@@ -780,10 +780,14 @@ export default function Mobile({
             }}
           >
             <View style={s.fill}>
-              <T b={800}>Trip PIN</T>
-              <T n={12}>Share only at pickup</T>
+              <T b={800} c="white">
+                Trip PIN
+              </T>
+              <T n={13} b={700} c="white">
+                Share only at pickup
+              </T>
             </View>
-            <T b={800} n={25} style={{ letterSpacing: 5 }}>
+            <T b={800} n={25} c="white" style={{ letterSpacing: 5 }}>
               {r.pin}
             </T>
           </Row>
@@ -901,7 +905,7 @@ export default function Mobile({
                 width: 28,
                 height: 28,
                 borderRadius: 25,
-                backgroundColor: ink,
+                backgroundColor: "white",
               }}
             />
           </Pressable>
@@ -919,15 +923,15 @@ export default function Mobile({
             <RoadArt />
           </View>
           <Row g={7}>
-            <Wallet color={ink} size={16} />
-            <T n={13} c={ink}>
+            <Wallet color="white" size={16} />
+            <T n={14} b={700} c="white">
               Today’s earnings
             </T>
           </Row>
-          <T n={34} b={800}>
+          <T n={34} b={800} c="white">
             ₹{earnings}
           </T>
-          <T n={12}>
+          <T n={13} b={700} c="white">
             {today.length} {today.length === 1 ? "trip" : "trips"} · 0%
             commission
           </T>
@@ -1064,7 +1068,7 @@ export default function Mobile({
                                 padding: 2,
                               }}
                             >
-                              <Check color={ink} size={13} />
+                              <Check color="white" size={13} />
                             </View>
                           )}
                         </Row>
@@ -1478,15 +1482,15 @@ export default function Mobile({
         return (
           <>
             <View style={[s.card, { backgroundColor: saffron }]}>
-              <Ticket color={ink} size={27} />
-              <T n={23} b={800}>
+              <Ticket color="white" size={27} />
+              <T n={23} b={800} c="white">
                 {paid
                   ? me!.trial_end > b!.now
                     ? "Free trial"
                     : "Active pass"
                   : "Pass required"}
               </T>
-              <T>
+              <T b={700} c="white">
                 {paid
                   ? "Valid until " +
                     date(me!.until) +
@@ -1727,8 +1731,10 @@ export default function Mobile({
                     key={label}
                     style={[s.card, s.fill, { backgroundColor: saffron }]}
                   >
-                    <T n={12}>{label}</T>
-                    <T n={20} b={800} lines={1}>
+                    <T n={13} b={700} c="white">
+                      {label}
+                    </T>
+                    <T n={20} b={800} c="white" lines={1}>
                       ₹{sum}
                     </T>
                   </View>
@@ -2196,7 +2202,10 @@ export default function Mobile({
                         a.p === "home" && { backgroundColor: saffron },
                       ]}
                     >
-                      <a.icon size={20} />
+                      <a.icon
+                        size={20}
+                        color={a.p === "home" ? "white" : ink}
+                      />
                     </View>
                     <T n={11} b={800}>
                       {a.l}
@@ -2248,10 +2257,10 @@ export default function Mobile({
             }}
           >
             <Row>
-              <T n={13} style={s.fill} c={error ? "white" : ink}>
+              <T n={14} b={700} style={s.fill} c="white">
                 {banner}
               </T>
-              <X size={14} color={error ? "white" : ink} />
+              <X size={14} color="white" />
             </Row>
           </Pressable>
         )}

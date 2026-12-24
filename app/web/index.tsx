@@ -10,7 +10,7 @@ import {
   Wifi,
 } from "../src/Icons";
 import Mobile from "../src/Mobile";
-import { Mark, ink } from "../src/Art";
+import { Mark } from "../src/Art";
 import { Client, Ask, post } from "../src/data";
 import { Scene, away } from "../src/Motion";
 import { Guard } from "../src/UI";
@@ -90,9 +90,9 @@ function Phone({ client, side }: { client: Client; side: string }) {
           <span>9:41</span>
           <i />
           <span>
-            <Signal color={ink} size={15} />
-            <Wifi color={ink} size={14} />
-            <BatteryFull color={ink} size={18} />
+            <Signal color="currentColor" size={15} />
+            <Wifi color="currentColor" size={14} />
+            <BatteryFull color="currentColor" size={18} />
           </span>
         </div>
         <Mobile client={client} top={34} bottom={15} />
@@ -222,14 +222,14 @@ function Web() {
                   className={!admin ? "chosen" : ""}
                   onClick={() => desk(false)}
                 >
-                  <Smartphone color={ink} size={16} />
+                  <Smartphone color="currentColor" size={16} />
                   Ride preview
                 </button>
                 <button
                   className={admin ? "chosen" : ""}
                   onClick={() => desk(true)}
                 >
-                  <Panels color={ink} size={16} />
+                  <Panels color="currentColor" size={16} />
                   Admin panel
                 </button>
               </nav>
@@ -237,7 +237,7 @@ function Web() {
             <div className="right">
               {offline ? (
                 <button aria-label="Reset demo" onClick={reset}>
-                  <RotateCcw color={ink} size={15} />
+                  <RotateCcw color="currentColor" size={15} />
                   <span>Reset demo</span>
                 </button>
               ) : (
@@ -265,7 +265,7 @@ function Web() {
                 onChange={(e) => secret(e.target.value)}
               />
               <button className="primary" disabled={leaving}>
-                Continue <ArrowRight size={17} color={ink} />
+                Continue <ArrowRight size={17} color="currentColor" />
               </button>
               {error && <p role="alert">{error}</p>}
             </div>
