@@ -15,7 +15,7 @@ A bike-first ride-booking pilot for India. One React Native application has cust
 
 ## 1. Local: build and test
 
-Needs WSL or Linux with Rust, Node 22+, MySQL 8 (`mysqld`) and Python 3. The phone app also needs the Android SDK and a Windows emulator device named `Rydkro`.
+Needs WSL or Linux with Rust, Node 22.13+ (not 23 or 25), MySQL 8 (`mysqld`) and Python 3. The phone app also needs the Android SDK and a Windows emulator device named `Rydkro`.
 
 | Command | What it does |
 | --- | --- |
@@ -67,7 +67,7 @@ Use **Admin panel → Zones** to create a circular pickup area. Set separate pri
 
 ## Run on a Windows x64 laptop
 
-Extract the whole archive to a short writable location such as C:\Rydkro. Open **Start-Rydkro.cmd** inside the Rydkro folder. Keep the server and Metro windows open. The launcher downloads a private copy of Node, obtains Java if needed, uses Android SDK command-line tools to install the emulator and API 35 Google APIs image, creates a Rydkro_API_35 device, and installs Expo Go for SDK 54 on that emulator. First launch needs internet and several GB of disk space. Read the Android SDK terms when prompted. Windows Hypervisor Platform and CPU virtualization must be available for accelerated emulation. Follow your Windows script policy. The launcher was syntax-checked in PowerShell on Linux. Windows installation remains unverified.
+Extract the whole archive to a short writable location such as C:\Rydkro. Open **Start-Rydkro.cmd** inside the Rydkro folder. Keep the server and Metro windows open. The launcher downloads a private copy of Node, obtains Java if needed, uses Android SDK command-line tools to install the emulator and API 35 Google APIs image, creates a Rydkro_API_35 device, and installs Expo Go for SDK 58 on that emulator. First launch needs internet and several GB of disk space. Read the Android SDK terms when prompted. Windows Hypervisor Platform and CPU virtualization must be available for accelerated emulation. Follow your Windows script policy. The launcher was syntax-checked in PowerShell on Linux. Windows installation remains unverified.
 
 For saved rides and temporary analytics, start Docker Desktop in Linux container mode before launching. Compose builds the Rust server, MySQL 8.4 and MongoDB 7 plus a small analytics service. It generates a private local credential in .env.local. Preserve that file with the test database. Only the demo API on 127.0.0.1 port 8787 is published. The demo includes role shortcuts for browser testing. Keep it local. Use test information only. Close the Metro window before launching again.
 
@@ -115,7 +115,7 @@ cd app
 EXPO_PUBLIC_API_URL=http://127.0.0.1:8787 npx expo start --localhost
 ```
 
-Use a compatible Expo Go for SDK 54 for demo testing, or build the application locally with `LOCAL_HTTP=1 npm run android` for development. The standard Android emulator can use the default host 10.0.2.2. Use HTTPS for real credentials. The demo login has two customers and four rider accounts. The mobile demo generates a test OTP and displays it locally. Sign out from Account to change test accounts.
+Use a compatible Expo Go for SDK 58 for demo testing, or build the application locally with `LOCAL_HTTP=1 npm run android` for development. The standard Android emulator can use the default host 10.0.2.2. Use HTTPS for real credentials. The demo login has two customers and four rider accounts. The mobile demo generates a test OTP and displays it locally. Sign out from Account to change test accounts.
 
 ## iPhone
 

@@ -18,7 +18,7 @@ until_ok() { # what, log, command...
 }
 
 step "Rules, API and TypeScript"
-[ -d app/node_modules ] || (cd app && npm ci --no-audit --no-fund)
+[ app/node_modules/.package-lock.json -nt app/package-lock.json ] || (cd app && npm ci --no-audit --no-fund)
 npm test
 (cd app && npm run build -- --logLevel error)
 cargo build --manifest-path api/Cargo.toml --locked

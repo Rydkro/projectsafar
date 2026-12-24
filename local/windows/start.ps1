@@ -101,10 +101,11 @@ if (Test-RydkroPort 5580) {
 } else {
     Start-Process $emulator -ArgumentList "-avd $avd -port 5580 -no-snapshot -no-boot-anim"
 }
-$apk=Get-RydkroFile 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-54.0.8/Expo-Go-54.0.8.apk' 'expo54.apk' 'd72ed2cec15bf029c942d1cb70c933976ec83048e00d130bbfa6bad8cf22331a'
+$apk=Get-RydkroFile 'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-58.0.7/Expo-Go-58.0.7.apk' 'expo58.apk' '9bc02e54e7a5e55f8b1286dd0ee9dcfe184537343d55f1a290065f6d889b8e56'
 Push-Location app
 try {
-    if (!(Test-Path 'node_modules\.bin\expo.cmd')) {
+    # Packages left from an older copy would not open in Expo Go 58
+    if (!(Test-Path 'node_modules\expo\package.json') -or (Get-Content 'node_modules\expo\package.json' -Raw | ConvertFrom-Json).version -notlike '58.*') {
         & npm.cmd ci --no-audit --no-fund
         Assert-RydkroExit 'React Native dependencies'
     }

@@ -41,7 +41,15 @@ module.exports = {
         color: "#ffb51b",
       },
     ],
-    ["expo-audio", { microphonePermission: false, recordAudioAndroid: false }],
+    [
+      "expo-audio",
+      {
+        microphonePermission: false,
+        recordAudioAndroid: false,
+        // On unless refused, and both stores ask why. The app only rings while it is open
+        enableBackgroundPlayback: false,
+      },
+    ],
     "expo-secure-store",
     "expo-font",
     [
@@ -49,6 +57,9 @@ module.exports = {
       {
         locationWhenInUsePermission:
           "Use your location for pickups and to show your position during rides.",
+        // Also on unless refused, and not used
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
         // Lets riders stay on the map while they follow directions in another app
         isAndroidForegroundServiceEnabled: true,
         isIosBackgroundLocationEnabled: true,
@@ -56,7 +67,14 @@ module.exports = {
     ],
     [
       "expo-build-properties",
-      { android: { usesCleartextTraffic: process.env.LOCAL_HTTP === "1" } },
+      {
+        android: {
+          usesCleartextTraffic: process.env.LOCAL_HTTP === "1",
+          // shortcut: a bigger download. Expo 58 strips unused native code by default, and react-native-maps
+          // then crashes on launch. Turn it on after testing a stripped build, push included, on a real phone
+          enableMinifyInReleaseBuilds: false,
+        },
+      },
     ],
   ],
 };

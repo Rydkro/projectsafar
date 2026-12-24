@@ -21,7 +21,7 @@ fi
 admin mysqladmin --no-defaults -uroot -S "$sock" shutdown >/dev/null 2>&1 || true
 if [ "${1:-}" = --fresh ]; then rm -rf "$data"; fi
 
-[ -d app/node_modules ] || (cd app && npm ci --no-audit --no-fund)
+[ app/node_modules/.package-lock.json -nt app/package-lock.json ] || (cd app && npm ci --no-audit --no-fund)
 (cd app && npm run build)
 cargo build --manifest-path api/Cargo.toml --locked
 
