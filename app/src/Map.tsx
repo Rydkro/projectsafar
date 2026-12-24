@@ -56,6 +56,8 @@ function LiveMap({
           longitudeDelta: 0.04,
         }}
         style={StyleSheet.absoluteFill}
+        // Otherwise it turns black on phones in dark mode
+        userInterfaceStyle="light"
         customMapStyle={[{ stylers: [{ saturation: -100 }] }]}
         onMapReady={() => set(true)}
         onLongPress={(e) =>
