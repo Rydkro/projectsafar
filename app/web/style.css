@@ -44,11 +44,14 @@ button {
   border-radius: 26px;
   white-space: nowrap;
 }
-button:hover {
+/* Not for the phone preview: its buttons bring their own colours */
+button:where(:not(.screen *)):hover {
   background: #ff9500;
 }
-button:disabled {
-  opacity: 0.45;
+button:where(:not(.screen *)):disabled {
+  background: white;
+  color: #757575;
+  box-shadow: inset 0 0 0 2px #c4c4c4;
   cursor: default;
 }
 button:focus-visible,
@@ -501,10 +504,12 @@ th {
 .online,
 .completed,
 .paid,
+.cash,
 .settled,
 .resolved {
   background: #18734d;
 }
+.applied,
 .searching,
 .offered,
 .pending,

@@ -147,6 +147,7 @@ function Web() {
     () => ({
       preview: true,
       demo: true,
+      site: offline ? undefined : location.origin,
       ask: async (v) => {
         let out = await users.customer(v);
         if (v.op === "book") {
@@ -167,6 +168,7 @@ function Web() {
     () => ({
       preview: true,
       demo: true,
+      site: offline ? undefined : location.origin,
       ask: users[actor],
       initialRider: actor !== "new",
     }),

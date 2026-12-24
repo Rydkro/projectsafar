@@ -27,7 +27,11 @@ export type User = {
   online: boolean;
   pos: Point;
   seen: number;
+  applied: number;
+  licence: string;
+  rating: Rating;
 };
+export type Rating = { stars: number; count: number };
 export type Fare = {
   vehicle: Kind;
   amount: number;
@@ -49,7 +53,7 @@ export type Ride = {
   id: string;
   rider: string;
   customer: string;
-  driver?: { name: string; plate: string };
+  driver?: { name: string; plate: string; rating: Rating };
   passenger: string;
   driverPhone?: string;
   passengerPhone?: string;
@@ -64,6 +68,7 @@ export type Ride = {
   radius: number;
   expires: number;
   position?: Point;
+  away?: { km: number; min: number };
   pin?: string;
   rating: number;
   reason: string;
@@ -129,7 +134,9 @@ export type Client = {
   demo: boolean;
   ask: Ask;
   logout?: () => void;
-  privacy?: string;
+  /** Address of the server's own pages; the offline demo has none */
+  site?: string;
+  support?: string;
   watch?: (on: (p: Point) => void, fail: () => void) => Promise<() => void>;
   locate?: () => Promise<Point>;
   initialRider?: boolean;

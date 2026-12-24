@@ -43,16 +43,25 @@ The rider controls availability with the online switch. Admin approval, a valid 
 
 The customer can cancel before the ride starts. The rider can decline an offer or cancel before pickup. After arrival, five wrong PIN attempts impose a one-minute lock. A started ride can be completed by the assigned rider. If the rider cannot, for example because their phone died, an admin can end it from the ride details under **Rides** with a reason, either charging the agreed fare or without a charge. An active rider who loses pass access can finish the current trip. Stale location makes a rider unavailable for new offers after 45 seconds. Active screens sync about every 1.8 seconds, with a lightweight heartbeat about every 20 seconds. An installed build sends the rider's position about every 15 seconds while they are online, also with Google Maps in front or the screen off, and shows a notification while it does. Expo Go cannot do that, so there opening another app interrupts tracking. An offer that arrives while another app is in front depends on push.
 
+While the rider is on the way, both phones show the straight-line distance and an estimate from the pickup speed in Settings. The customer also sees the rider's average stars.
+
+Either of them can share a trip after the fare is confirmed. The app asks the server for a secret link, `https://DOMAIN/trip/…`, which opens in any browser and refreshes every 15 seconds. It shows both names, the vehicle, the route and a button to the live location in Google Maps, never a phone number or the PIN. Once the ride ends, the page only says so.
+
+## New riders
+
+Anyone signed in can open **Account → Become a rider** and send a vehicle, its number and a driving licence number. The application appears first under **Riders** with the tag "applied", and the menu shows how many are waiting. Check the papers themselves outside the app, because it does not collect photos. Then approve it with the Cashfree vendor ID, or decline it with a reason, which the person gets as a notification. They can correct and send it again. Approved riders cannot change their own name, vehicle or licence.
+
 ## Money and notifications
 
-The first completion creates one pending fare row keyed by ride. The customer opens a Cashfree-hosted payment link. Ride links request the entire fare in order_splits with the assigned rider's verified vendor ID. Membership links carry no rider split. The vendor is captured at acceptance to protect past trips from later account changes. The customer must clear prior fares before booking again. The rider sees paid amounts in daily earnings. The transaction ledger distinguishes collection from settlement.
+The first completion creates one pending fare row keyed by ride. The customer pays in cash or online. For cash, the rider taps **I received ₹… in cash** on the ride details. Only the assigned rider can do that, since the whole fare is theirs, and it cannot be undone. For an online payment the customer opens a Cashfree-hosted payment link. Ride links request the entire fare in order_splits with the assigned rider's verified vendor ID. Membership links carry no rider split. The vendor is captured at acceptance to protect past trips from later account changes. The customer must clear prior fares before booking again. The rider sees paid amounts in daily earnings. The transaction ledger distinguishes collection from settlement.
 
-If a payment link expires or is cancelled, the customer's next tap on Pay creates a new one. If a fare can never be paid, an admin can waive it under **Transactions**, which lets the customer book again and pays the rider nothing. A fare or pass paid twice shows "Paid twice · refund" with the extra order ID; refund that order in Cashfree yourself.
+If a payment link expires or is cancelled, the customer's next tap on Pay creates a new one. If a fare can never be paid, an admin can waive it under **Transactions**, which lets the customer book again and pays the rider nothing. A fare or pass paid twice, or in cash and then online, shows "Paid twice · refund" with the extra order ID; refund that order in Cashfree yourself.
 
 | State | Evidence |
 | --- | --- |
 | pending | A fare or pass is awaiting verified payment |
 | paid | Cashfree confirmed the pass amount and INR currency. The access period has been credited. |
+| cash | The rider confirmed that they were paid directly, in cash or to their own UPI |
 | settling | Cashfree confirmed a ride payment. The bank transfer is still unconfirmed. |
 | settled | Vendor reconciliation matched vendor, order, INR amount, settled flag and a bank reference |
 
@@ -64,7 +73,7 @@ The bell retains the last 60 updates per user. An admin can send messages to all
 
 ## Personal data
 
-**Account → Delete account** in the app erases the name, phone number, notification token, inbox and, for a rider, the vehicle and payout details. It also removes the places from trips that person booked. It is refused during a ride or while a fare is unpaid. Trip times, fares, payment references and support reports stay without a name for accounts and tax, and the admin panel shows "Deleted account". The same phone number can sign up again as a new person.
+**Account → Delete account** in the app erases the name, phone number, notification token, inbox and, for a rider or applicant, the vehicle, licence and payout details. It also removes the places from trips that person booked. It is refused during a ride or while a fare is unpaid. Trip times, fares, payment references and support reports stay without a name for accounts and tax, and the admin panel shows "Deleted account". The same phone number can sign up again as a new person.
 
 The privacy page at https://DOMAIN/privacy comes from `api/privacy.html`. It describes what the code does and is not legal advice. Have a lawyer check it, and change it whenever the service collects something new.
 
@@ -74,7 +83,7 @@ The privacy page at https://DOMAIN/privacy comes from `api/privacy.html`. It des
 | --- | --- |
 | DATABASE_URL | Rust only. Use a dedicated MySQL 8.4 database and a restricted application account. Use private networking and validated TLS for remote database connections. |
 | ADMIN_TOKEN | Rust only. Supply a random secret of at least 32 characters. The local panel uses a shared admin token. Add per-admin identity and MFA before external access. |
-| COMPANY_NAME, SUPPORT_EMAIL | Shown on https://DOMAIN/privacy. |
+| COMPANY_NAME, SUPPORT_EMAIL | Shown on https://DOMAIN/privacy. The app offers the email under **Account → Help**. |
 | SMS_PER_DAY | Most sign-in codes sent in a day, 2000 unless set. Protects your SMS credit from scripts. One phone number gets at most 10 a day. |
 | DOMAIN | The server's public address without https://, such as api.example.com. Used for HTTPS certificates and the Cashfree webhook. |
 | TRUST_PROXY | Set by prod/compose.yaml. Use 1 only when every request arrives through one HTTPS proxy that sets X-Forwarded-For. Sign-in codes are limited to 20 a minute and admin sign-in to 12 a minute per client address. Unset behind a proxy, all users share one limit. Set without a proxy, callers can forge their address. |
@@ -106,7 +115,7 @@ The pilot keeps the working state in memory and uses a MySQL advisory lock for a
 - Test SMS delivery, gateway sandbox and vendor KYC, successful and failed split settlements, webhook timing, reconciliation, refunds, chargebacks, expired payment links, and push delivery on both OSes.
 - Have a lawyer review the privacy page. Decide how long trips and payments are kept, and write the terms and refund policy that Cashfree asks for.
 - Review GPS spoofing, fraud controls, emergency response, document verification, local bike-taxi permits, insurance, helmet rules, tax obligations and store requirements for the paid rider pass.
-- Emergency calling uses the phone dialler. A support report creates an admin issue. There is no staffed emergency-response integration.
+- Emergency calling uses the phone dialler. A support report creates an admin issue. Closing it needs a reply, which the person who reported it gets as a notification. There is no staffed emergency-response integration.
 
 ## Cashfree references
 

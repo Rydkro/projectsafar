@@ -103,6 +103,21 @@ assert payment(first)["state"] == "settled" and payment(first)["utr"] == "UTR-O1
 print("Payment, expired link, double payment, forged event and settlement passed")
 
 key = ride()
+token = ok(customer, "share", id=key)["token"]
+with urllib.request.urlopen(API + "/trip/" + token) as page:
+    text = page.read().decode()
+    assert "Customer’s ride" in text and "On the way to B." in text and page.headers["Referrer-Policy"] == "no-referrer", text
+ok(rider, "finish", id=key)
+link = ok(customer, "fare", id=key)["id"]
+ok(rider, "cash", id=key)
+assert ok(customer, "verify", id=link)["paid"] is True
+pay(link, "O3", amount)
+assert event(link, "O3") == 200
+p = payment(link)
+assert p["state"] == "cash" and p["extra"] == ["O3"] and not p["utr"], p
+print("Cash and an online payment on top of it passed")
+
+key = ride()
 refused(customer, "end", id=key, charge=False, reason="x")
 ok(admin, "end", id=key, charge=True, reason="Phone died")
 unpaid = next(p["id"] for p in ok(admin, "snapshot")["payments"] if p["ride"] == key)

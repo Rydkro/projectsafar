@@ -55,8 +55,8 @@ Open http://127.0.0.1:8787 after `npm run dev`, or open `app/dist/index.html` di
 
 1. Choose **Book Bike** on the customer phone. Accept within 20 seconds on the rider phone.
 2. On the customer screen, confirm the exact fare. Both bike riders see the same ₹48 for the sample 4 km ride. The customer can also select an hourly or daily package using the Distance menu. Tap **I’ve arrived** on the rider screen. Copy the four digits shown only on the customer's screen, then start and complete the trip.
-3. Simulate payment on the customer receipt. Go to **Admin panel → Transactions → Simulate settlement**. The rider now has a separate settlement reference.
-4. In **Settings**, change the trial or search radii. In **Riders**, assign Ravi a vehicle. On **Ride preview**, choose Ravi from the rider selector, then go online.
+3. Tap **I received ₹48 in cash** on the rider receipt. Or simulate payment on the customer receipt and go to **Admin panel → Transactions → Simulate settlement**, which gives the rider a separate settlement reference.
+4. In **Settings**, change the trial or search radii. On **Ride preview**, choose Ravi from the rider selector and send an application under **Account → Become a rider**. Approve it in **Riders**, then go online as Ravi.
 5. Test a message in **Notifications**. Open the bell on the relevant phone. Reset demo clears the simulated data.
 
 The browser sample starts with a route selected to demonstrate booking. Native startup asks for a pickup location, shows the number of available riders within 5 km and lets the customer choose a destination. The sample map is illustrative. Its distance uses a deterministic estimate. Live road distances and the displayed route require Google credentials.

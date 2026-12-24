@@ -15,6 +15,7 @@ res.end(JSON.stringify(obj))
 try{
 if(!['127.0.0.1:8787','localhost:8787'].includes(req.headers.host)||req.headers.origin&&!['http://127.0.0.1:8787','http://localhost:8787'].includes(req.headers.origin))return send({error:"Local demo only"},403)
 if(req.method==='GET'&&req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html)}
+if(req.url.startsWith('/trip/'))return res.end('The live trip page needs the demo with MySQL.')
 if(req.url==='/api/status')return send({demo:true,temporary:true})
 if(req.method!=='POST'||!req.headers['content-type']?.includes('application/json'))return send({error:'Missing route'},404)
 let raw=''

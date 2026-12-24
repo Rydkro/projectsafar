@@ -523,3 +523,164 @@ fn deleting_an_account_removes_the_person_but_not_the_money() {
         json!({"op":"grant","id":"rider","approved":true,"vehicle":"Bike","plate":"HR20A1"});
     assert!(send(&mut b, "admin", 130, grant).is_err());
 }
+#[test]
+fn only_the_rider_confirms_cash() {
+    let mut b = Board::demo(100);
+    started(&mut b);
+    let cash = json!({"op":"cash","id":"t100"});
+    assert!(
+        send(&mut b, "rider", 102, cash.clone()).is_err(),
+        "not over"
+    );
+    send(&mut b, "rider", 103, json!({"op":"finish","id":"t100"})).unwrap();
+    for who in ["customer", "cab"] {
+        assert!(send(&mut b, who, 104, cash.clone()).is_err());
+    }
+    send(&mut b, "rider", 104, cash.clone()).unwrap();
+    assert!(send(&mut b, "rider", 105, cash).is_err(), "twice");
+    assert_eq!(b.users[0].inbox[0].title, "Payment confirmed");
+    let quote =
+        json!({"op":"quote","from":b.users[0].pos,"to":{"label":"Out","lat":29.32,"lng":75.62}});
+    send(&mut b, "customer", 105, quote).unwrap();
+
+    // The payment link still works, so money sent there as well has to go back
+    b.receive("fare-t100", vec!["O1".into()], 106).unwrap();
+    let p = &b.payments[0];
+    assert!(p.paid);
+    assert_eq!(
+        (p.state.as_str(), p.paid_at, p.order.as_str()),
+        ("cash", 104, "")
+    );
+    assert_eq!(p.extra, ["O1"]);
+}
+#[test]
+fn an_admin_answers_rider_applications() {
+    let mut b = Board::demo(100);
+    let apply =
+        json!({"op":"apply","vehicle":"Auto","plate":"hr 20 zz 1111","licence":"hr-0619850034761"});
+    assert!(send(&mut b, "rider", 101, apply.clone()).is_err());
+    for (k, bad) in [("vehicle", "Boat"), ("plate", "HR"), ("licence", "HR-12")] {
+        let mut v = apply.clone();
+        v[k] = json!(bad);
+        assert!(send(&mut b, "new", 101, v).is_err());
+        assert_eq!((b.users[4].applied, b.users[4].plate.as_str()), (0, ""));
+    }
+    send(&mut b, "new", 101, apply.clone()).unwrap();
+    assert!(!b.users[4].approved);
+    let decline = json!({"op":"decline","id":"new","reason":"Send the front page"});
+    assert!(send(&mut b, "customer", 102, decline.clone()).is_err());
+    send(&mut b, "admin", 102, decline.clone()).unwrap();
+    assert!(send(&mut b, "admin", 102, decline).is_err(), "answered");
+    assert_eq!(b.users[4].inbox[0].body, "Send the front page");
+
+    send(&mut b, "new", 103, apply.clone()).unwrap();
+    let seen = b.snapshot("admin", 103).unwrap()["users"][4].clone();
+    assert_eq!(seen["applied"], 103);
+    assert_eq!(seen["plate"], "HR 20 ZZ 1111");
+    assert_eq!(seen["licence"], "HR-0619850034761");
+    let grant =
+        json!({"op":"grant","id":"new","approved":true,"vehicle":"Auto","plate":"HR 20 ZZ 1111"});
+    send(&mut b, "admin", 104, grant).unwrap();
+    assert!(b.users[4].approved && b.users[4].applied == 0);
+    assert!(send(&mut b, "new", 105, apply).is_err());
+}
+#[test]
+fn a_trip_link_shows_the_ride_but_no_numbers() {
+    let mut b = Board::demo(100);
+    book(&mut b);
+    let share = json!({"op":"share","id":"t100"});
+    assert!(send(&mut b, "customer", 100, share.clone()).is_err());
+    send(&mut b, "rider", 101, json!({"op":"accept","id":"t100"})).unwrap();
+    let amount = b.rides[0].fare.amount;
+    let confirm = json!({"op":"confirm","id":"t100","amount":amount});
+    send(&mut b, "customer", 101, confirm).unwrap();
+    let seen = b.snapshot("customer", 101).unwrap()["rides"][0].clone();
+    assert_eq!(seen["away"], json!({"km":0.3,"min":2}));
+
+    let token = send(&mut b, "customer", 102, share.clone()).unwrap()["token"].clone();
+    let again = send(&mut b, "rider", 103, share.clone()).unwrap()["token"].clone();
+    assert_eq!((&token, &again), (&json!("t102"), &json!("t102")));
+    assert!(send(&mut b, "cab", 103, share.clone()).is_err());
+    for who in ["customer", "rider", "admin"] {
+        let all = b.snapshot(who, 103).unwrap().to_string();
+        assert!(!all.contains("t102"), "{who} got the link without asking");
+    }
+    let v = b.shared("t102", 103).unwrap();
+    assert_eq!(
+        (&v["driver"], &v["passenger"]),
+        (&json!("Aman Singh"), &json!("Yash"))
+    );
+    assert!(v["position"].is_object() && v["seen"] == 100);
+    let text = v.to_string();
+    assert!(
+        !text.contains("000000000") && !text.contains("1234"),
+        "{text}"
+    );
+    assert!(b.shared("t102", 200).unwrap()["position"].is_null(), "old");
+    assert!(b.shared("", 103).is_none() && b.shared("t100", 103).is_none());
+
+    let stop = json!({"op":"cancel","id":"t100","reason":"Changed plans"});
+    send(&mut b, "customer", 104, stop).unwrap();
+    assert_eq!(
+        b.shared("t102", 104).unwrap(),
+        json!({"status":"cancelled","updated":104})
+    );
+    assert!(send(&mut b, "customer", 105, share).is_err());
+}
+#[test]
+fn stars_add_up_and_survive_a_restart() {
+    let mut b = Board::demo(100);
+    assert_eq!(
+        b.snapshot("rider", 100).unwrap()["me"]["rating"]["count"],
+        0
+    );
+    started(&mut b);
+    send(&mut b, "rider", 103, json!({"op":"finish","id":"t100"})).unwrap();
+    send(
+        &mut b,
+        "customer",
+        104,
+        json!({"op":"review","id":"t100","rating":4}),
+    )
+    .unwrap();
+    let live = b.snapshot("rider", 104).unwrap()["me"]["rating"].clone();
+    assert_eq!(live, json!({"stars":4.0,"count":1}));
+    let mut old = b.rides[0].clone();
+    old.id = "t99".into();
+    old.rating = 5;
+    b.rides.push(old);
+    let mut b: Board = from_value(json!(b)).unwrap();
+    b.count_stars();
+    let rating = json!({"stars":4.5,"count":2});
+    assert_eq!(b.snapshot("rider", 105).unwrap()["me"]["rating"], rating);
+    let ride = b.snapshot("customer", 105).unwrap()["rides"][0].clone();
+    assert_eq!(ride["driver"]["rating"], rating);
+}
+#[test]
+fn names_and_support_replies() {
+    let mut b = Board::demo(100);
+    let name = |v: &str| json!({"op":"name","name":v});
+    send(&mut b, "customer", 100, name(" यश शर्मा ")).unwrap();
+    assert_eq!(b.users[0].name, "यश शर्मा");
+    for (who, v) in [
+        ("customer", " "),
+        ("customer", &"a".repeat(81)),
+        ("rider", "X"),
+    ] {
+        assert!(send(&mut b, who, 100, name(v)).is_err());
+    }
+    started(&mut b);
+    let report = json!({"op":"report","id":"t100","issue":"Wrong route"});
+    send(&mut b, "customer", 102, report.clone()).unwrap();
+    let mut resolve = json!({"op":"resolve","id":"t100"});
+    assert!(
+        send(&mut b, "admin", 103, resolve.clone()).is_err(),
+        "silent"
+    );
+    resolve["reply"] = json!("We spoke to the rider");
+    send(&mut b, "admin", 103, resolve.clone()).unwrap();
+    assert!(send(&mut b, "admin", 104, resolve).is_err(), "closed");
+    assert_eq!(b.users[0].inbox[0].body, "We spoke to the rider");
+    assert_ne!(b.users[1].inbox[0].body, "We spoke to the rider");
+    send(&mut b, "customer", 105, report).unwrap();
+}

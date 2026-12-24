@@ -2,7 +2,7 @@ use anyhow::{Context as _, Result, ensure};
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     middleware::map_response,
     response::{Html, IntoResponse, Response},
@@ -622,7 +622,69 @@ async fn status(State(a): State<App>) -> Response {
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (code, Json(json!({"demo":a.demo}))).into_response()
+    let support = env::var("SUPPORT_EMAIL").ok();
+    (code, Json(json!({"demo":a.demo,"support":support}))).into_response()
+}
+/// The page behind a shared trip link. Names and places come from people, so every value is escaped.
+async fn trip(State(a): State<App>, Path(token): Path<String>) -> Response {
+    let Some(v) = a.lock().board.shared(&token, now()) else {
+        let body = "<h1>This link does not work</h1><p>Ask for a new one.</p>";
+        return (StatusCode::NOT_FOUND, Html(trip_page("", body))).into_response();
+    };
+    let text = |key: &str| {
+        let s = v[key].as_str().unwrap_or_default();
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let time = |key: &str| {
+        let m = (v[key].as_i64().unwrap_or(0) + 19800) / 60 % 1440;
+        let half = if m < 720 { "am" } else { "pm" };
+        format!("{}:{:02} {half}", (m / 60 + 11) % 12 + 1, m % 60)
+    };
+    let status = text("status");
+    if v["driver"].is_null() {
+        let how = if status == "completed" {
+            "ended"
+        } else {
+            "was cancelled"
+        };
+        let body = format!("<h1>This ride {how}</h1><p>At {}.</p>", time("updated"));
+        return Html(trip_page("", &body)).into_response();
+    }
+    let state = match status.as_str() {
+        "accepted" => "The rider is on the way to the pickup.".into(),
+        "arrived" => "The rider is at the pickup.".into(),
+        _ => format!("On the way to {}.", text("to")),
+    };
+    let place = if v["position"].is_null() {
+        "<p>The live location is not available right now.</p>".into()
+    } else {
+        format!(
+            "<a class=\"main\" href=\"https://www.google.com/maps/search/?api=1&amp;query={},{}\">See live location</a><small>Location from {}</small>",
+            v["position"]["lat"],
+            v["position"]["lng"],
+            time("seen")
+        )
+    };
+    let body = format!(
+        "<h1>{}’s ride</h1><p><b>{state}</b></p><p><small>From</small>{}<small>To</small>{}</p><p><small>Rider</small>{}<br />{}</p>{place}<a href=\"tel:112\">Emergency · Call 112</a><small>This page updates by itself until the ride ends.</small>",
+        text("passenger"),
+        text("from"),
+        text("to"),
+        text("driver"),
+        text("vehicle")
+    );
+    Html(trip_page(
+        "<meta http-equiv=\"refresh\" content=\"15\" />",
+        &body,
+    ))
+    .into_response()
+}
+fn trip_page(refresh: &str, body: &str) -> String {
+    include_str!("../trip.html")
+        .replace("{refresh}", refresh)
+        .replace("{body}", body)
 }
 async fn privacy() -> Html<String> {
     let text = |key| env::var(key).unwrap_or("Rydkro demo".into());
@@ -744,6 +806,7 @@ async fn main() -> Result<()> {
     keep(&app, dispatch);
     let router = Router::new()
         .route("/privacy", get(privacy))
+        .route("/trip/{token}", get(trip))
         .route("/api/status", get(status))
         .route("/api/session", post(session))
         .route("/api/action", post(action))
@@ -874,6 +937,8 @@ async fn settlements(app: App) {
             .board
             .payments
             .iter()
+            // Cash without a link has nothing to ask Cashfree about
+            .filter(|p| !p.url.is_empty())
             .filter(|p| {
                 if p.paid {
                     !p.ride.is_empty()
@@ -882,7 +947,7 @@ async fn settlements(app: App) {
                         && now() - p.paid_at < 30 * DAY
                 } else {
                     // Catches payments whose webhook never arrived; links live 30 days
-                    !p.url.is_empty() && now() - p.created < 32 * DAY
+                    now() - p.created < 32 * DAY
                 }
             })
             .cloned()
