@@ -32,9 +32,15 @@ const base = (
 async function locate() {
   const p = await Location.requestForegroundPermissionsAsync();
   if (!p.granted) throw Error("Location permission required to go online.");
-  const { coords } = await Location.getCurrentPositionAsync({
-    accuracy: Location.Accuracy.Balanced,
-  });
+  // Indoors a position may never come, and the screen is blocked until it does
+  const { coords } = await Promise.race([
+    Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+    }),
+    new Promise<never>((_, fail) =>
+      setTimeout(fail, 10000, Error("No location found. Try again outdoors.")),
+    ),
+  ]);
   return {
     lat: coords.latitude,
     lng: coords.longitude,
