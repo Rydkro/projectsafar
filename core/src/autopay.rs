@@ -17,15 +17,41 @@ pub enum Next {
     Charge(Payment),
 }
 impl Board {
-    pub(crate) fn subscribe(&mut self, me: &User, id: String, t: i64) -> Result<Payment> {
+    /// Starts an auto-pay, or with `paid` notes what the rider says they paid by hand
+    pub(crate) fn subscribe(
+        &mut self,
+        me: &User,
+        v: &Value,
+        id: String,
+        t: i64,
+    ) -> Result<Payment> {
         check(me.approved, "Rider access required")?;
         check(me.autopay.is_empty(), "Auto-pay is already on")?;
-        if let Some(p) = self.payments.iter().rev().find(|p| {
-            p.user == me.id && p.sub == p.id && p.state == "pending" && t - p.created < 1800
-        }) {
+        let by_hand = v["paid"] == true;
+        let terms = if by_hand {
+            // What the rider saw and paid, also when an admin has just changed the price or the UPI ID
+            let terms = (number(v, "amount")?, number(v, "days")?);
+            let fits = PRICES.contains(&terms.0) && DAYS.contains(&terms.1);
+            check(fits, "Check the amount and the days")?;
+            terms
+        } else {
+            let auto = self.settings.upi.is_empty();
+            check(auto, "The way to pay has changed. Open Rider pass again.")?;
+            (self.price, self.days)
+        };
+        let open = |p: &Payment| {
+            if by_hand {
+                p.claimed()
+            } else {
+                p.sub == p.id && p.state == "pending" && t - p.created < 1800
+            }
+        };
+        let mine = |p: &&Row<Payment>| p.user == me.id && open(p);
+        if let Some(p) = self.payments.iter().rev().find(mine) {
             return Ok(Payment::clone(p));
         }
-        Ok(self.bill(&me.id, id.clone(), id, (self.price, self.days), t))
+        let sub = if by_hand { String::new() } else { id.clone() };
+        Ok(self.bill(&me.id, id, sub, terms, t))
     }
     fn bill(&mut self, user: &str, id: String, sub: String, terms: (i64, i64), t: i64) -> Payment {
         let p = Payment {
@@ -144,7 +170,7 @@ impl Board {
             } else {
                 "It was cancelled in your UPI app or by your bank.".into()
             };
-            let body = format!("{why} Start auto-pay again to keep your pass.");
+            let body = format!("{why} Renew your pass in the app before it ends.");
             u.notify("Auto-pay is off", &body, "", t, 0)
         }
         if over {

@@ -535,13 +535,19 @@ fn an_admin_sees_old_records_that_need_an_answer() {
     for list in ["rides", "payments"] {
         assert_eq!(seen(&b, "admin", list).len(), 1000);
     }
-    // Unpaid fares pile up, so only the latest 1000 older ones come along
+    // Neither may a pass that waits for an admin drop out
+    let paid = json!({"op":"pass","paid":true,"amount":500,"days":30});
+    send(&mut b, "rider", 106, paid).unwrap();
+    more(&mut b, 1003);
+    assert_eq!(seen(&b, "admin", "payments")[1000..], ["t106"]);
+    // Unpaid fares pile up, so only the latest 1000 older ones come along, and the pass
     more(&mut b, 2500);
     for p in b.payments.iter_mut() {
         (p.paid, p.state) = (false, "pending".into())
     }
     let v = b.snapshot("admin", 105).unwrap();
-    assert_eq!(v["payments"].as_array().unwrap().len(), 2000);
+    let rows = v["payments"].as_array().unwrap();
+    assert!(rows.len() == 2001 && rows[2000]["id"] == "t106");
 }
 #[test]
 fn stops_count_in_the_fare_and_stay_on_the_ride() {
@@ -661,6 +667,110 @@ fn auto_pay_from_start_to_stop() {
     let mut paid = |sub| b.sync(sub, "ACTIVE", &ok, "x".into(), 2001).unwrap();
     assert_eq!((paid("t10"), paid("t2000")), (Next::Nothing, Next::Cancel));
     assert_eq!(b.user("rider").unwrap().until, 65 * DAY);
+}
+#[test]
+fn a_pass_paid_by_hand_waits_for_an_admin() {
+    const DAY: i64 = 86400;
+    let mut b = Board::demo(0);
+    let set = |b: &mut Board, upi: &str| {
+        let mut settings = json!(b.settings);
+        settings["upi"] = json!(upi);
+        let v = json!({"op":"settings","price":500,"days":30,"settings":settings});
+        send(b, "admin", 5, v)
+    };
+    // The auto-pay from before the switch is not a payment by hand
+    send(&mut b, "auto", 1, json!({"op":"pass"})).unwrap();
+    assert!(set(&mut b, "nobank").is_err() && set(&mut b, "a b@bank").is_err());
+    set(&mut b, " ").unwrap();
+    assert_eq!(b.settings.upi, "");
+    set(&mut b, " Rydkro@OkBank ").unwrap();
+    assert_eq!(b.settings.upi, "rydkro@okbank");
+
+    let paid = |b: &mut Board, who: &str, t, amount: i64, days: i64| {
+        let v = json!({"op":"pass","paid":true,"amount":amount,"days":days});
+        send(b, who, t, v)
+    };
+    let pay = |b: &mut Board, who: &str, t| paid(b, who, t, 500, 30);
+    let answer =
+        |b: &mut Board, who: &str, op: &str, id: &str, t| send(b, who, t, json!({"op":op,"id":id}));
+    let until = |b: &Board| b.user("rider").unwrap().until;
+    assert!(pay(&mut b, "customer", 9).is_err());
+    // The phone still showed auto-pay when the UPI ID was set
+    assert!(send(&mut b, "rider", 9, json!({"op":"pass"})).is_err());
+    for (amount, days) in [(0, 30), (-5, 30), (15001, 30), (500, 6), (500, 366)] {
+        assert!(paid(&mut b, "rider", 9, amount, days).is_err());
+    }
+    let no_terms = json!({"op":"pass","paid":true});
+    assert!(send(&mut b, "rider", 9, no_terms).is_err());
+    assert_eq!(b.payments.len(), 1);
+    let first = pay(&mut b, "rider", 10).unwrap();
+    assert_eq!(first["sub"], "");
+    assert_eq!(pay(&mut b, "rider", 2 * DAY).unwrap(), first);
+    assert!(b.sync("", "ACTIVE", &[], "x".into(), 11).is_err());
+    assert_eq!(until(&b), 5 * DAY);
+    for who in ["rider", "customer"] {
+        assert!(answer(&mut b, who, "accept", "t10", 12).is_err());
+    }
+
+    // Not found: nothing is added, and the rider can try again
+    answer(&mut b, "admin", "reject", "t10", 13).unwrap();
+    assert_eq!(b.user("rider").unwrap().inbox[0].title, "Payment not found");
+    assert_eq!(pay(&mut b, "rider", 20).unwrap()["id"], "t20");
+    // The admin can still answer after the switch back to auto-pay
+    set(&mut b, "").unwrap();
+    answer(&mut b, "admin", "accept", "t20", 21).unwrap();
+    let u = b.user("rider").unwrap();
+    assert!(u.until == 35 * DAY && u.autopay.is_empty());
+    assert_eq!(u.inbox[0].title, "Pass active");
+
+    // Answered ones, fares, auto-pays and unknown ones stay as they are
+    let mut fares = Board::demo(100);
+    started(&mut fares);
+    answer(&mut fares, "rider", "finish", "t100", 103).unwrap();
+    for op in ["accept", "reject"] {
+        for id in ["t10", "t20", "t1", "gone", ""] {
+            assert!(answer(&mut b, "admin", op, id, 22).is_err(), "{op} {id}");
+        }
+        assert!(answer(&mut fares, "admin", op, "fare-t100", 104).is_err());
+    }
+    assert_eq!(until(&b), 35 * DAY);
+
+    // Suspended or deleted meanwhile: the days count, but nobody is approved again
+    set(&mut b, "rydkro@okbank").unwrap();
+    pay(&mut b, "rider", 30).unwrap();
+    pay(&mut b, "cab", 31).unwrap();
+    let off = json!({"op":"grant","id":"rider","approved":false});
+    send(&mut b, "admin", 32, off).unwrap();
+    *b.user_mut("cab").unwrap() = User {
+        id: "cab".into(),
+        deleted: true,
+        ..Default::default()
+    };
+    let mut other = b.clone();
+    for (id, who) in [("t30", "rider"), ("t31", "cab")] {
+        answer(&mut b, "admin", "accept", id, 33).unwrap();
+        answer(&mut other, "admin", "reject", id, 33).unwrap();
+        assert!(!b.user(who).unwrap().approved && !other.user(who).unwrap().approved);
+    }
+    assert_eq!((until(&b), until(&other)), (65 * DAY, 35 * DAY));
+
+    // What the rider says they paid is kept, also after the price changed or the UPI ID was cleared
+    set(&mut b, "").unwrap();
+    b.price = 600;
+    let p = paid(&mut b, "auto", 40, 500, 7).unwrap();
+    assert!((p["amount"] == 500 && p["days"] == 7) && p["sub"] == "");
+    let v = b.snapshot("admin", 41).unwrap();
+    let rows = v["payments"].as_array().unwrap();
+    let waiting: Vec<_> = rows.iter().filter(|p| p["claimed"] == true).collect();
+    assert!(waiting.len() == 1 && waiting[0]["id"] == "t40" && v["price"] == 600);
+    answer(&mut b, "admin", "accept", "t40", 42).unwrap();
+    assert_eq!(b.user("auto").unwrap().until, 12 * DAY);
+
+    // A Cashfree pass from before auto-pay is not a claim
+    paid(&mut b, "auto", 50, 600, 30).unwrap();
+    let last = b.payments.len() - 1;
+    b.payments[last].url = "https://payments.cashfree.com/old".into();
+    assert!(answer(&mut b, "admin", "accept", "t50", 51).is_err());
 }
 #[test]
 fn a_restored_backup_does_not_charge_twice() {

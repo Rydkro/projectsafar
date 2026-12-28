@@ -671,6 +671,14 @@ async fn action(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Rep
             }
             return Ok(ok(json!({"stale":stale})));
         }
+        if op == "pass"
+            && v["paid"] != true
+            && !a.demo
+            && s.board.settings.upi.is_empty()
+            && !providers::cashfree_ready()
+        {
+            return Err(invalid("The rider pass cannot be paid yet. Ask support."));
+        }
         let mut b = s.board.clone();
         let data = b
             .act(
@@ -711,7 +719,8 @@ async fn action(State(a): State<App>, h: HeaderMap, Json(v): Json<Value>) -> Rep
             a.sync(&ended).await
         });
     }
-    if op == "pass" && !a.demo {
+    // A pass paid by hand has no auto-pay and waits for an admin
+    if op == "pass" && !a.demo && result["sub"] != "" {
         let mut p: Payment = serde_json::from_value(result).map_err(failed)?;
         if p.url.is_empty() {
             let user = a.lock().board.user(&who).map_err(invalid)?.clone();
@@ -743,7 +752,8 @@ async fn webhook(State(a): State<App>, h: HeaderMap, body: Bytes) -> Reply {
     if a.demo {
         return Err(invalid("Disabled"));
     }
-    let sub = providers::webhook(&h, &body).map_err(|_| invalid("Invalid webhook"))?;
+    let secret = env::var("CASHFREE_SECRET").unwrap_or_default();
+    let sub = providers::webhook(&secret, &h, &body).map_err(|_| invalid("Invalid webhook"))?;
     // The dashboard's own test event names a subscription we do not have
     let known = a.lock().board.payments.iter().any(|p| p.sub == sub);
     if known {
@@ -1452,6 +1462,33 @@ mod tests {
         assert_eq!(call(&app, verify(code)).await.0, 200);
         assert_eq!(call(&app, verify(code)).await.0, 401);
         assert!(LINES.with_borrow(|x| x.iter().all(|line| !line.contains(code))));
+    }
+    #[tokio::test]
+    async fn without_cashfree_keys_a_pass_is_paid_by_hand_or_not_at_all() {
+        let app = app();
+        let mut h = HeaderMap::new();
+        h.insert("authorization", "Bearer x".parse().unwrap());
+        app.lock().remember(digest("x"), "u1".into()).unwrap();
+        app.lock().board.add_user(User {
+            id: "u1".into(),
+            approved: true,
+            ..Default::default()
+        });
+        let pass = async |v: Value| {
+            let reply = action(State(app.clone()), h.clone(), Json(v)).await;
+            reply.unwrap_or_else(|e| e).status().as_u16()
+        };
+        for upi in ["", "rydkro@okbank"] {
+            app.lock().board.settings.upi = upi.into();
+            assert_eq!(pass(json!({"op":"pass"})).await, 400);
+            assert!(app.lock().board.payments.is_empty());
+        }
+        // Paid just before the UPI ID was cleared
+        app.lock().board.settings.upi.clear();
+        let paid = json!({"op":"pass","paid":true,"amount":500,"days":30});
+        assert_eq!((pass(paid.clone()).await, pass(paid).await), (200, 200));
+        let s = app.lock();
+        assert!(s.board.payments.len() == 1 && s.board.payments[0].url.is_empty());
     }
     #[tokio::test]
     async fn daily_google_limits() {

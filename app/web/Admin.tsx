@@ -23,6 +23,7 @@ import Avatar from "../src/Avatar";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Board,
+  Payment,
   User,
   Settings,
   Kind,
@@ -100,7 +101,9 @@ function Config({ b, save }: { b: Board; save: Ask }) {
         <h2>Rider offers</h2>
         <p>
           New approvals get one trial. Riders with auto-pay keep the price they
-          approved. A new price applies to everyone who starts later.
+          approved. A new price applies to everyone who starts later. Change it
+          at a quiet time: riders who are just paying by hand see the new price
+          at once.
         </p>
         <div className="fields">
           {num("trial", "Free trial · days", 0, 365)}
@@ -176,6 +179,17 @@ function Config({ b, save }: { b: Board; save: Ask }) {
             value={a.help}
             placeholder="10 digits. Empty shows the support email"
             onChange={(e) => form({ ...a, help: e.target.value })}
+          />
+        </label>
+        <label>
+          Company UPI ID for rider passes
+          <input
+            inputMode="email"
+            autoCapitalize="none"
+            maxLength={131}
+            value={a.upi}
+            placeholder="name@bank. Empty means Cashfree auto-pay"
+            onChange={(e) => form({ ...a, upi: e.target.value })}
           />
         </label>
         <label>
@@ -485,11 +499,19 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
     tx = b.payments,
     waitingFor: Record<number, number> = {
       2: users.filter((u) => u.applied).length,
+      3: tx.filter((p) => p.claimed).length,
       4: rides.filter((r) => r.issue && !r.resolved).length,
     };
   const riderName = (id: string) =>
     users.find((x) => x.id === id)?.name ||
     (id ? "Deleted account" : "Unassigned");
+  const phone = (id: string) =>
+    users.find((x) => x.id === id)?.phone || "no number";
+  /** The rider's phone sent the amount and the days, so the admin must see when they differ */
+  const nowCosts = (p: Payment) =>
+    p.amount === b.price && p.days === b.days
+      ? ""
+      : `The price is now ₹${b.price} for ${b.days} days`;
   const live = users.filter((u) => u.online),
     sums = b.totals!;
   const stats = [
@@ -531,11 +553,20 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
       (!filter || r.status === filter),
   );
   const current = rides.find((r) => r.id === ride);
-  const list = tx.filter(
-    (p) =>
-      matches(p.id, p.ride, riderName(p.user), p.order, p.state) &&
-      (!filter || p.user === filter),
-  );
+  const list = tx
+    .filter(
+      (p) =>
+        matches(
+          p.id,
+          p.ride,
+          riderName(p.user),
+          phone(p.user),
+          p.order,
+          p.state,
+        ) &&
+        (!filter || p.user === filter),
+    )
+    .sort((a, b) => +!!b.claimed - +!!a.claimed);
   const people = users
     .filter((u) => matches(u.name, u.phone, u.plate, u.vehicle))
     .sort((a, b) => b.applied - a.applied);
@@ -817,12 +848,21 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                             {date(p.created)}
                             <span>{clock(p.created)}</span>
                           </td>
-                          <td>{riderName(p.user)}</td>
+                          <td>
+                            {riderName(p.user)}
+                            {p.claimed && <span>{phone(p.user)}</span>}
+                          </td>
                           <td>
                             {p.ride ? "Ride fare" : "Rider pass"}
                             <span title={p.id}>#{p.id.slice(-8)}</span>
                           </td>
-                          <td>₹{p.amount}</td>
+                          <td>
+                            ₹{p.amount}
+                            {p.claimed && <span>for {p.days} days</span>}
+                            {p.claimed && nowCosts(p) && (
+                              <span>{nowCosts(p)}</span>
+                            )}
+                          </td>
                           <td>
                             <Tag v={p.state} />
                           </td>
@@ -839,6 +879,28 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                               >
                                 Waive
                               </button>
+                            ) : p.claimed ? (
+                              <div className="row">
+                                <button
+                                  onClick={() =>
+                                    confirm(
+                                      `Check that ₹${p.amount} from ${riderName(p.user)}, ${phone(p.user)}, arrived in your bank first. Accept ₹${p.amount} for ${p.days} days?` +
+                                        (nowCosts(p) && ` ${nowCosts(p)}.`),
+                                    ) && save({ op: "accept", id: p.id })
+                                  }
+                                >
+                                  Accept
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    confirm(
+                                      `Check that ₹${p.amount} from ${riderName(p.user)}, ${phone(p.user)}, did not arrive in your bank first. Reject it and tell the rider?`,
+                                    ) && save({ op: "reject", id: p.id })
+                                  }
+                                >
+                                  Reject
+                                </button>
+                              </div>
                             ) : !demo && p.sub && p.state === "pending" ? (
                               <button
                                 onClick={() => save({ op: "verify", id: p.id })}

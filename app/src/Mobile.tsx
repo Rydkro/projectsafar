@@ -103,9 +103,13 @@ import { Need, Payment, Unit, Fare } from "./data";
 import Qr from "./Qr";
 function paymentStatus(p: Payment) {
   const labels: Record<string, string> = {
-    pending: p.ride ? "Awaiting payment" : "Not finished",
+    pending: p.ride
+      ? "Awaiting payment"
+      : p.claimed
+        ? "Being checked"
+        : "Not finished",
     unpaid: "Not received",
-    failed: "Payment failed",
+    failed: p.sub ? "Payment failed" : "Payment not found",
     waived: "Fare waived",
   };
   return p.paid ? "Paid" : labels[p.state] || p.state;
@@ -321,13 +325,14 @@ export default function Mobile({
     yes: "",
     op: "",
     id: "",
+    more: {},
   });
   function shut() {
     if (!working.current && !leaving) back();
   }
   /** For steps that one wrong tap must not take */
-  function sure(q: typeof question) {
-    setQuestion(q);
+  function sure(q: Omit<typeof question, "more"> & { more?: object }) {
+    setQuestion({ more: {}, ...q });
     open("sure");
   }
   function navigate(p: Page) {
@@ -1268,7 +1273,7 @@ export default function Mobile({
                 ? "Requests nearby ring here"
                 : paid
                   ? "Go online to get requests"
-                  : "Start auto-pay to go online"}
+                  : needPass}
             </T>
           </View>
         </Row>
@@ -1547,11 +1552,9 @@ export default function Mobile({
       else await Linking.openURL(`${client.site}/pay/${p.id}`);
     });
   }
-  function payUpi(p: Payment) {
+  function payUpi(link: string, otherwise: string) {
     if (demo) return err("UPI apps are off in the demo.");
-    Linking.openURL(upiLink(p.upi!, p.payee!, p.amount)).catch(() =>
-      err("No UPI app opened. Scan the QR code or pay in cash."),
-    );
+    Linking.openURL(link).catch(() => err("No UPI app opened. " + otherwise));
   }
   function verify(id: string) {
     run(async () => {
@@ -1560,12 +1563,27 @@ export default function Mobile({
         err("The payment has not arrived yet. Check again in a minute.");
     });
   }
+  const claim = b.payments.find((p) => p.claimed),
+    lastPass = b.payments.find((p) => !p.ride),
+    byHand = !me.autopay && !!(b.settings.upi || claim);
   // A running auto-pay keeps the price it was approved for
   const start =
     b.payments.find((p) => p.id === me.autopay) ||
-    pass ||
+    (byHand ? claim : pass) ||
     ({ amount: b.price, days: b.days } as Payment);
   const terms = { amount: start.amount, days: start.days };
+  const passLink = upiLink(
+    b.settings.upi,
+    "Rydkro",
+    terms.amount,
+    // The number finds the rider in the bank statement
+    "Rydkro pass " + me.phone,
+  );
+  const needPass = claim
+    ? "Waiting for Rydkro to confirm your payment"
+    : byHand
+      ? "Pay for your pass to go online"
+      : "Start auto-pay to go online";
   const stars =
     (receipt?.customer === me.id ? receipt?.rating : receipt?.guest) || 0;
   const owed = tx && ["pending", "unpaid"].includes(tx.state);
@@ -1702,8 +1720,10 @@ export default function Mobile({
             <T c={muted}>{question.body}</T>
             <Btn
               title={question.yes}
-              danger={question.op !== "received"}
-              on={() => act(question.op, { id: question.id }, back)}
+              danger={!["received", "pass"].includes(question.op)}
+              on={() =>
+                act(question.op, { id: question.id, ...question.more }, back)
+              }
             />
             <Btn title="Go back" soft on={back} />
           </>
@@ -2133,7 +2153,7 @@ export default function Mobile({
                         <T b={700} c="white">
                           {paid
                             ? `Until ${day(me!.until)} · ${clock(me!.until)}`
-                            : "Start auto-pay to go online."}
+                            : needPass + "."}
                         </T>
                       </View>
                       <Ticket color="white" size={42} />
@@ -2145,11 +2165,14 @@ export default function Mobile({
                   body: (
                     <Row style={s.spread}>
                       <T n={22} b={800} c="white">
-                        ₹{terms.amount} every {terms.days} days
+                        ₹{terms.amount} {byHand ? "for" : "every"} {terms.days}{" "}
+                        days
                       </T>
-                      <T b={700} c="white">
-                        {me!.autopay ? "Auto-pay on" : "Auto-pay off"}
-                      </T>
+                      {!byHand && (
+                        <T b={700} c="white">
+                          {me!.autopay ? "Auto-pay on" : "Auto-pay off"}
+                        </T>
+                      )}
                     </Row>
                   ),
                 },
@@ -2171,13 +2194,83 @@ export default function Mobile({
                   on={() =>
                     sure({
                       title: "Turn off auto-pay?",
-                      body: "Your pass stays until its last day. After that you can’t go online until you start auto-pay again.",
+                      body: "Your pass stays until its last day. After that you can’t go online until you renew it.",
                       yes: "Turn off",
                       op: "stop",
                       id: "",
                     })
                   }
                 />
+              </>
+            ) : byHand ? (
+              <>
+                {claim ? (
+                  <View style={s.card}>
+                    <T n={20} b={800}>
+                      Waiting for Rydkro to confirm your payment
+                    </T>
+                    <T c={muted}>
+                      We check that your ₹{terms.amount} arrived. Then{" "}
+                      {terms.days} days are added and you get a notification.
+                    </T>
+                  </View>
+                ) : (
+                  lastPass?.state === "failed" &&
+                  !lastPass.sub && (
+                    <View style={s.card}>
+                      <T n={20} b={800} c={red}>
+                        Payment not found
+                      </T>
+                      <T c={muted}>
+                        We could not find your last ₹{lastPass.amount}. Try
+                        again, or ask support if you did pay.
+                      </T>
+                    </View>
+                  )
+                )}
+                {!!b!.settings.upi && (
+                  <View style={[s.card, s.center]}>
+                    <T n={20} b={800} style={{ textAlign: "center" }}>
+                      {claim && "Not paid yet? "}Pay ₹{terms.amount} to Rydkro
+                    </T>
+                    <Qr size={190} text={passLink} />
+                    <T b={700} selectable>
+                      {b!.settings.upi}
+                    </T>
+                    <T n={13} c={muted} style={{ textAlign: "center" }}>
+                      Pay on this phone, or scan the code with another one.
+                    </T>
+                    <Btn
+                      title="Open UPI app"
+                      soft
+                      on={() =>
+                        payUpi(passLink, "Pay to the UPI ID shown here.")
+                      }
+                    />
+                  </View>
+                )}
+                {!claim && (
+                  <>
+                    <T c={muted}>
+                      You keep the full fare of every ride.
+                      {paid &&
+                        ` Paying now adds ${terms.days} days to your current pass.`}
+                    </T>
+                    <Btn
+                      title={`I paid ₹${terms.amount}`}
+                      on={() =>
+                        sure({
+                          title: `Did you pay ₹${terms.amount} for ${terms.days} days?`,
+                          body: "Pay first, then tell us. Your pass starts once we see the money in our bank.",
+                          yes: "Yes, I paid",
+                          op: "pass",
+                          id: "",
+                          more: { paid: true, ...terms },
+                        })
+                      }
+                    />
+                  </>
+                )}
               </>
             ) : (
               <>
@@ -2468,7 +2561,7 @@ export default function Mobile({
                   {expanded && (
                     <Rise style={{ gap: 10, paddingTop: 8 }}>
                       <T n={13} c={muted}>
-                        Reference {p.order || p.id}
+                        Reference {(p.sub && p.order) || p.id}
                       </T>
                       {p.ride ? (
                         <Btn
@@ -2482,6 +2575,7 @@ export default function Mobile({
                         />
                       ) : (
                         p.state === "pending" &&
+                        !!p.sub &&
                         !demo && (
                           <Btn
                             small
@@ -2613,7 +2707,15 @@ export default function Mobile({
                     <T b={700} selectable>
                       {tx.upi}
                     </T>
-                    <Btn title="Open UPI app" on={() => payUpi(tx)} />
+                    <Btn
+                      title="Open UPI app"
+                      on={() =>
+                        payUpi(
+                          upiLink(tx.upi!, tx.payee!, tx.amount),
+                          "Scan the QR code or pay in cash.",
+                        )
+                      }
+                    />
                     <T n={13} c={muted}>
                       Check the name in your UPI app before you pay.
                     </T>

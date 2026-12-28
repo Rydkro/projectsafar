@@ -56,7 +56,7 @@ if (process.env.EAS_BUILD_PROFILE) {
 module.exports = {
   name: "Rydkro",
   slug: "rydkro",
-  version: "0.1.0",
+  version: "1.0.0",
   orientation: "portrait",
   scheme: "rydkro",
   userInterfaceStyle: "light",
@@ -136,13 +136,24 @@ module.exports = {
         enableBackgroundPlayback: false,
       },
     ],
-    "expo-secure-store",
+    // Not used, and Apple asks why. The same goes for the two "always" texts of expo-location
+    ["expo-secure-store", { faceIDPermission: false }],
     "expo-font",
+    [
+      "@sentry/react-native/expo",
+      {
+        url: "https://sentry.io/",
+        organization: "villkro",
+        project: "rydkro-app",
+      },
+    ],
     [
       "expo-location",
       {
         locationWhenInUsePermission:
           "Use your location for pickups and to show your position during rides.",
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
         // Also on unless refused, and not used
         motionUsagePermission: false,
         locationFullAccuracyPermission: false,

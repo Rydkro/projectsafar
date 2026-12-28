@@ -101,11 +101,13 @@ export type Payment = {
   days: number;
   order: string;
   paid_at: number;
-  /** The auto-pay a pass belongs to: its own ID on the first payment */
+  /** The auto-pay a pass belongs to: its own ID on the first payment, empty if paid by hand */
   sub: string;
   /** Where to pay an open fare, only for the person who owes it */
   upi?: string;
   payee?: string;
+  /** A pass the rider says they paid by hand, until an admin has checked */
+  claimed?: boolean;
 };
 export type Unit = "km" | "hour" | "day";
 export type Zone = {
@@ -134,6 +136,8 @@ export type Settings = {
   bookings: boolean;
   message: string;
   help: string;
+  /** Where riders pay their pass by hand. Empty means auto-pay */
+  upi: string;
 };
 export type Board = {
   settings: Settings;
@@ -234,9 +238,14 @@ export async function nameOf(client: Client, p: Point) {
   const near = places.reduce((a, b) => (far(b) < far(a) ? b : a));
   return (far(near) < 0.001 ? "" : "Near ") + near.label;
 }
-/** Opens any UPI app with the rider and the exact fare filled in */
-export const upiLink = (upi: string, name: string, amount: number) =>
-  `upi://pay?pa=${upi}&pn=${encodeURIComponent(name)}&am=${amount}.00&cu=INR&tn=${encodeURIComponent("Rydkro ride")}`;
+/** Opens any UPI app with the payee and the exact amount filled in */
+export const upiLink = (
+  upi: string,
+  name: string,
+  amount: number,
+  note = "Rydkro ride",
+) =>
+  `upi://pay?pa=${upi}&pn=${encodeURIComponent(name)}&am=${amount}.00&cu=INR&tn=${encodeURIComponent(note)}`;
 export const active = (r: Ride) =>
   [
     "searching",

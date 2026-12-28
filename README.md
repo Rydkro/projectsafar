@@ -23,7 +23,7 @@ Needs WSL or Linux with Rust, Node 22.13+ (not 23 or 25), MySQL 8 (`mysqld`) and
 | `npm run dev` | Starts the web app, API and a private MySQL and MongoDB at http://127.0.0.1:8787. Data stays in `.mysql/`. Ctrl+C stops all of it. |
 | `npm run dev:fresh` | Same, but deletes the local data and loads the samples again. Use it when no riders appear: sample passes expire after 5 days. |
 | `npm run app` | In a second terminal: boots the emulator if no phone is connected and opens the app. |
-| `npm run test:local` | Tests everything that needs no real account: rules, API, MySQL, then sign-in, auto-pay and stuck trips against a fake Cashfree, Google and SMS. Uses its own ports and database, so it can run beside `npm run dev`. |
+| `npm run test:local` | Tests everything that needs no real account: rules, API, MySQL, then sign-in, rider passes and stuck trips against a fake Cashfree, Google and SMS. Uses its own ports and database, so it can run beside `npm run dev`. |
 | `npm test` | Only the quick tests, in a few seconds. |
 
 GitHub runs `npm run test:local` on every push. It also builds the production containers, signs in and restores a backup (`tests/containers.sh`), which needs Docker. If [LocalStack](https://docs.localstack.cloud) is running, a stand-in for AWS on your own machine, that test also copies the backup to S3 and restores it from there.
@@ -35,9 +35,9 @@ Browser tests run as part of `test:local` once Python Playwright is installed (`
 Runs on a Linux server with Docker, curl and openssl. Cloudflare does HTTPS and reaches the server through a tunnel, so no web port is open. The accounts and keys it needs are in [Operating Rydkro](docs/Operations.md#external-setup).
 
 1. **Settings.** Run `bash prod/start.sh`. The first run creates `prod/.env` with new passwords and stops. Fill in the empty values ([what each one is](docs/Operations.md#external-setup)). Never commit this file.
-2. **Check.** `bash prod/start.sh --check` tests the format, your Cashfree and Google keys, without charging anything.
+2. **Check.** `bash prod/start.sh --check` tests the format, your Google key and, if you set them, the Cashfree keys, without charging anything.
 3. **Sandbox.** `bash prod/start.sh` starts it with fake money. Install the app on real phones and go through the [release checks](docs/Operations.md#release-checks-still-required).
-4. **Live.** Put the live Cashfree keys and `CASHFREE_MODE=live` in `prod/.env`, then run `bash prod/start.sh --live`. Live starts with its own empty database, so sandbox riders and payments never mix with real ones.
+4. **Live.** Put `CASHFREE_MODE=live` and the live Cashfree keys in `prod/.env`, then run `bash prod/start.sh --live`. Without Cashfree keys riders pay the pass [by hand](docs/Operations.md#rider-pass-by-hand-or-by-auto-pay). Live starts with its own empty database, so sandbox riders and payments never mix with real ones.
 
 | Task | How |
 | --- | --- |

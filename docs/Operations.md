@@ -7,7 +7,8 @@ The pickup point is the search centre. Only pickups inside an active pricing zon
 | Control in Settings | Initial value | Effect |
 | --- | --- | --- |
 | Free trial | 5 days | Begins on first approval. Suspending and reapproving the same account preserves its original end. Zero disables new free trials. |
-| Pass | ₹500 for 30 days | Renews by UPI AutoPay until the rider stops it. A renewal adds to unexpired time. A new price counts for auto-pays set up after it. |
+| Pass | ₹500 for 30 days | Paid by hand or by UPI AutoPay, see the next row. A payment adds to unexpired time. A new price counts for passes paid and auto-pays set up after it. |
+| Company UPI ID for rider passes | Empty | With an ID riders pay the pass by hand to it. Empty means Cashfree auto-pay. See [Rider pass](#rider-pass-by-hand-or-by-auto-pay). |
 | WhatsApp help number | Empty | The Help button opens a WhatsApp chat with it. Empty hides that. |
 | Radius steps | 0.5, 1, 2, 3, 4, 5 km | Strictly increasing, up to ten steps, ending at 5 km |
 | Time per step | 20 seconds | A fixed server deadline applies per wave. Six default windows last up to two minutes. |
@@ -58,19 +59,36 @@ Anyone signed in can open **Account → Become a rider** and send a vehicle, its
 
 The first completion creates one pending fare row keyed by ride. The customer pays the rider directly, in cash or by scanning the QR code of the rider's own UPI ID. The rider enters that ID under **Account**. The rider confirms the money on the ride details, and only the assigned rider can. Until then the customer cannot book again. If the rider never confirms, an admin can waive the fare under **Transactions**.
 
-The company collects only the rider pass. The rider approves UPI AutoPay on Cashfree's page and is charged for the first period at once. The server starts each later charge in the last two days of the pass, because Cashfree takes the money the next day at the earliest. The rider's bank announces it.
+The company collects only the rider pass, [by hand or by auto-pay](#rider-pass-by-hand-or-by-auto-pay).
 
 | State | Evidence |
 | --- | --- |
 | pending | A fare or pass is waiting for its payment |
 | paid, a fare | The rider confirmed that the money arrived |
-| paid, a pass | Cashfree confirmed the amount in INR. The time has been added. |
+| paid, a pass | An admin accepted it (reference "Manual"), or Cashfree confirmed the amount in INR. The time has been added. |
+| failed, a pass | An admin did not find the payment, or the auto-pay charge failed or was cancelled |
 | unpaid | The rider reported that the money did not arrive |
 | waived | An admin closed the fare without payment |
 
-The server never trusts a webhook alone: it checks the signature and then asks Cashfree. Every 30 minutes it asks again about open charges, so a missed webhook only delays a pass. Refunds and disputes are done in Cashfree by hand. Do not charge a second time to fix a missing status.
-
 The bell retains the last 60 updates per user. An admin can send messages to all accounts, approved riders or customer-only accounts. A device must opt in under Notifications for Expo push. New requests, ride milestones, rider approval, payment and pass expiry produce inbox entries. The worker skips obsolete ride requests and retries push submission up to four times. An Expo ticket confirms submission, not delivery. There is one push token per account. Real delivery and receipt handling need device testing.
+
+### Rider pass: by hand or by auto-pay
+
+**Company UPI ID for rider passes** under Settings decides how riders pay.
+
+**By hand**, while it holds a UPI ID. The rider pays to that ID with any UPI app and taps **I paid**. The payment then waits under **Transactions**, at the top, and the menu shows how many wait. Look for the money in the bank account first: the payment note holds the rider's mobile number, which the row shows too. Then choose **Accept**, which adds the days, or **Reject**, which tells the rider that it was not found and lets them try again. Neither can be undone. You can still answer waiting ones after you change or clear the ID, and for a rider who was suspended or deleted their account: the days are added, but nobody is approved again. Refunds are sent from the bank account.
+
+The amount and the days come from the rider's phone, so that a price change does not alter what they paid for. If they differ from the current price, the row and the question before **Accept** say so. Riders see a new price or UPI ID at once, so change them at a quiet time: someone who has just paid the old one may no longer see it.
+
+**By Cashfree auto-pay**, while it is empty. The rider approves UPI AutoPay on Cashfree's page and is charged for the first period at once. The server starts each later charge in the last two days of the pass, because Cashfree takes the money the next day at the earliest. The rider's bank announces it. The server never trusts a webhook alone: it checks the signature and then asks Cashfree. Every 30 minutes it asks again about open charges, so a missed webhook only delays a pass. Refunds and disputes are done in Cashfree by hand. Do not charge a second time to fix a missing status.
+
+To switch to Cashfree later:
+
+1. Put `CASHFREE_ID` and `CASHFREE_SECRET` in `prod/.env` and start again. `CASHFREE_MODE` must fit the keys.
+2. In Cashfree, set the webhook to `/api/cashfree` on the API's address.
+3. Clear the UPI ID in Settings. Riders then start auto-pay when they next pay, and passes paid by hand run to their last day.
+
+Do step 3 last: with neither a UPI ID nor Cashfree keys nobody can pay for a pass. When you switch back, keep the keys, because running auto-pays go on until the rider turns them off.
 
 ## Personal data
 
@@ -95,8 +113,8 @@ The privacy page at https://DOMAIN/privacy comes from `api/pages/privacy.html`. 
 | GOOGLE_SERVER_KEY | Rust only. Enable Routes and Places API (New), restrict the key and set budgets. Text Search and route requests are billable. One account gets at most 50 prices, each two route requests, and 200 place searches a day. |
 | GOOGLE_ANDROID_KEY, GOOGLE_IOS_KEY | Build-time keys for the appropriate Maps SDK. Restrict by Android package and signing certificate or iOS bundle ID. Rebuild native binaries after changing them. A local build without a key shows the drawn sample map. |
 | SMS_RELAY_URL, SMS_RELAY_TOKEN | Both empty in sandbox: the app shows the code on the screen, and anybody can sign in as any number, so use only test data. `prod/start.sh` refuses live without them. Otherwise an HTTPS POST endpoint with bearer authentication. Accept JSON containing phone in +91 format, code and validSeconds. Return a successful HTTP status only after the SMS is accepted. No SMS company takes this format as it is, so change `sms()` in `api/src/providers.rs` to the one you choose. |
-| CASHFREE_ID, CASHFREE_SECRET | Server-side sandbox payment gateway credentials. API version 2025-01-01. |
-| CASHFREE_MODE | Defaults to sandbox. Set it to live in prod/.env only after a finished test round and Cashfree's approval, then start with --live. |
+| CASHFREE_ID, CASHFREE_SECRET | Optional, both or neither. Server-side payment gateway credentials. API version 2025-01-01. Without them riders pay the pass by hand to the UPI ID in Settings. |
+| CASHFREE_MODE | Defaults to sandbox. Set it to live in prod/.env only after a finished test round and, if you use Cashfree, its approval, then start with --live. It also decides whether sign-in codes may show on the screen, so it counts without Cashfree too. |
 | GOOGLE_SERVICES_FILE | Path to the Android Firebase configuration. Configure FCM v1 and APNs credentials through EAS. |
 | EXPO_ACCESS_TOKEN | Optional server-side Expo push authentication. Never embed it in the app. |
 | EXPO_PUBLIC_SITE_URL | The website's address, `https://` and `DOMAIN`. The app opens its trip, payment and legal pages there. |
@@ -177,7 +195,7 @@ Whoever has that key can still run their own version of the API, so keep it only
 
 - Run the included MySQL round-trip test and test backup recovery, lost connectivity, restart, concurrent accept, and replay of gateway events on the deployed stack.
 - Replace the temporary app name and IDs if needed. Verify iOS signing and Android certificates, live Maps attribution, SDK permissions, real GPS, background behaviour and physical-device performance.
-- Test SMS delivery, auto-pay in Cashfree's sandbox (approval, renewal, failure and stop), webhook timing, and push delivery on both OSes.
+- Test SMS delivery, a pass paid by hand (accept and reject) and, before you switch to it, auto-pay in Cashfree's sandbox (approval, renewal, failure and stop), webhook timing, and push delivery on both OSes.
 - Have a lawyer review the terms, refund and privacy pages. Decide how long trips and payments are kept.
 - Review GPS spoofing, fraud controls, emergency response, document verification, local bike-taxi permits, insurance, helmet rules, tax obligations and store requirements for the paid rider pass.
 - Emergency calling uses the phone dialler. A support report creates an admin issue. Closing it needs a reply, which the person who reported it gets as a notification. There is no staffed emergency-response integration.

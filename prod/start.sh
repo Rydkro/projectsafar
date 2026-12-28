@@ -53,14 +53,18 @@ bad=0
 no() { echo "  FIX  $1"; bad=1; }
 [ "$mode" = sandbox ] || [ "$mode" = live ] || { no "CASHFREE_MODE must be sandbox or live"; exit 1; }
 # Compose prefers the shell's variables, so give it exactly what is checked here
-export CASHFREE_MODE="$mode" SMS_RELAY_URL="$(get SMS_RELAY_URL)" SMS_RELAY_TOKEN="$(get SMS_RELAY_TOKEN)"
+export CASHFREE_MODE="$mode" CASHFREE_ID="$(get CASHFREE_ID)" CASHFREE_SECRET="$(get CASHFREE_SECRET)"
+export SMS_RELAY_URL="$(get SMS_RELAY_URL)" SMS_RELAY_TOKEN="$(get SMS_RELAY_TOKEN)"
 if [ $save = 1 ]; then backup; exit; fi
 
 # Without an SMS service the sandbox shows sign-in codes on the screen
 sms="SMS_RELAY_URL SMS_RELAY_TOKEN"
 if [ "$mode" = sandbox ] && [ -z "$(get SMS_RELAY_URL)$(get SMS_RELAY_TOKEN)" ]; then sms=; fi
+# Without Cashfree riders pay the pass by hand
+cashfree="CASHFREE_ID CASHFREE_SECRET"
+if [ -z "$CASHFREE_ID$CASHFREE_SECRET" ]; then cashfree=; fi
 echo "Checking prod/.env ($mode)"
-for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD MONGO_PASSWORD ADMIN_TOKEN DOMAIN TUNNEL_TOKEN CASHFREE_ID CASHFREE_SECRET GOOGLE_SERVER_KEY $sms COMPANY_CIN SUPPORT_EMAIL SUPPORT_PHONE $offsite; do
+for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD MONGO_PASSWORD ADMIN_TOKEN DOMAIN TUNNEL_TOKEN $cashfree GOOGLE_SERVER_KEY $sms COMPANY_CIN SUPPORT_EMAIL SUPPORT_PHONE $offsite; do
   value=$(get $key)
   if [ -z "$value" ]; then no "$key is empty"
   elif [[ $value =~ [[:space:]\"\'\$#] ]]; then no "$key contains a quote, space, \$ or #"
@@ -82,14 +86,16 @@ done
 
 if [ $bad = 0 ]; then
   # These ask each service about nothing real, so they cost nothing. Keys go through stdin to stay out of the process list.
-  host=sandbox.cashfree.com
-  [ $mode = live ] && host=api.cashfree.com
-  code=$(printf 'header = "x-client-id: %s"\nheader = "x-client-secret: %s"\n' "$(get CASHFREE_ID)" "$(get CASHFREE_SECRET)" |
-    curl -s -K - -m 15 -o /dev/null -w '%{http_code}' -H 'x-api-version: 2025-01-01' "https://$host/pg/subscriptions/rydkro-check" || true)
-  case $code in
-    000) no "Cannot reach Cashfree" ;;
-    401|403) no "Cashfree refused CASHFREE_ID and CASHFREE_SECRET for $mode" ;;
-  esac
+  if [ -n "$cashfree" ]; then
+    host=sandbox.cashfree.com
+    [ $mode = live ] && host=api.cashfree.com
+    code=$(printf 'header = "x-client-id: %s"\nheader = "x-client-secret: %s"\n' "$CASHFREE_ID" "$CASHFREE_SECRET" |
+      curl -s -K - -m 15 -o /dev/null -w '%{http_code}' -H 'x-api-version: 2025-01-01' "https://$host/pg/subscriptions/rydkro-check" || true)
+    case $code in
+      000) no "Cannot reach Cashfree" ;;
+      401|403) no "Cashfree refused CASHFREE_ID and CASHFREE_SECRET for $mode" ;;
+    esac
+  fi
   # -4 because the key allows the server's IPv4 address, and the API's container has no other
   for url in https://routes.googleapis.com/directions/v2:computeRoutes https://places.googleapis.com/v1/places:searchText; do
     reply=$(printf 'header = "X-Goog-Api-Key: %s"\n' "$(get GOOGLE_SERVER_KEY)" |
@@ -109,6 +115,7 @@ fi
 if [ -n "$sms" ]; then echo "  Settings are good. SMS can only be proved by signing in."
 else echo "  Settings are good. WARNING: no SMS service, so codes are shown on screen and anybody can sign in as any number. Use only test data."
 fi
+[ -n "$cashfree" ] || echo "  No Cashfree keys: riders pay the pass by hand to the UPI ID set in the admin under Settings."
 if [ $check = 1 ]; then exit; fi
 
 if [ $mode = live ] && [ $live = 0 ]; then echo "CASHFREE_MODE is live, so real money will move. Add --live to confirm."; exit 1; fi

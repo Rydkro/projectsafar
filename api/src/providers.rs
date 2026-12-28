@@ -189,8 +189,15 @@ pub async fn cancel(http: &Client, id: &str) -> Result<()> {
     fetch(cashfree(http, &path, Method::POST)?.json(&body)).await?;
     Ok(())
 }
+/// Without both keys riders can only pay the pass by hand
+pub fn cashfree_ready() -> bool {
+    let set = |key| env::var(key).is_ok_and(|x| !x.is_empty());
+    set("CASHFREE_ID") && set("CASHFREE_SECRET")
+}
 /// The auto-pay a signed event is about
-pub fn webhook(h: &HeaderMap, body: &[u8]) -> Result<String> {
+pub fn webhook(secret: &str, h: &HeaderMap, body: &[u8]) -> Result<String> {
+    // Anybody can sign with an empty key
+    ensure!(!secret.is_empty(), "No CASHFREE_SECRET");
     let stamp = h
         .get("x-webhook-timestamp")
         .context("Timestamp missing")?
@@ -201,8 +208,6 @@ pub fn webhook(h: &HeaderMap, body: &[u8]) -> Result<String> {
             .context("Signature missing")?
             .as_bytes(),
     )?;
-    let secret = env::var("CASHFREE_SECRET")?;
-    ensure!(!secret.is_empty());
     let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes())?;
     mac.update(stamp.as_bytes());
     mac.update(body);
@@ -212,6 +217,8 @@ pub fn webhook(h: &HeaderMap, body: &[u8]) -> Result<String> {
     let id = data["subscription_id"]
         .as_str()
         .or(data["subscription_details"]["subscription_id"].as_str());
+    // Fares and passes paid by hand have an empty one
+    let id = id.filter(|id| !id.is_empty());
     Ok(id.context("Missing subscription")?.into())
 }
 #[cfg(test)]
@@ -221,9 +228,26 @@ mod tests {
     fn invalid_payments_are_rejected_before_lookup() {
         let mut headers = HeaderMap::new();
         let data = br#"{"data":{"subscription_id":"fake"}}"#;
-        assert!(webhook(&headers, data).is_err());
+        assert!(webhook("key", &headers, data).is_err());
         headers.insert("x-webhook-timestamp", "1000000".parse().unwrap());
         headers.insert("x-webhook-signature", "invalid".parse().unwrap());
-        assert!(webhook(&headers, data).is_err());
+        assert!(webhook("key", &headers, data).is_err());
+    }
+    #[test]
+    fn a_webhook_needs_a_secret_and_a_subscription() {
+        let signed = |secret: &str, sub: &str| {
+            let body = json!({"data":{"subscription_id":sub}}).to_string();
+            let stamp = (now() * 1000).to_string();
+            let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+            mac.update(stamp.as_bytes());
+            mac.update(body.as_bytes());
+            let sign = STANDARD.encode(mac.finalize().into_bytes());
+            let mut h = HeaderMap::new();
+            h.insert("x-webhook-timestamp", stamp.parse().unwrap());
+            h.insert("x-webhook-signature", sign.parse().unwrap());
+            webhook(secret, &h, body.as_bytes())
+        };
+        assert_eq!(signed("key", "sub1").unwrap(), "sub1");
+        assert!(signed("", "sub1").is_err() && signed("key", "").is_err());
     }
 }
