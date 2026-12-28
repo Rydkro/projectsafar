@@ -1,0 +1,10 @@
+{
+  "name": "app",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": true,
+  // The service ID that `wrangler vpc service create` prints. It is not a secret
+  "vpc_services": [
+    { "binding": "API", "service_id": "PUT_THE_SERVICE_ID_HERE", "remote": true }
+  ]
+}

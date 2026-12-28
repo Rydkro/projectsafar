@@ -1,0 +1,34 @@
+# After a release, 10% of the phones have the new update. This gives it to all of them, or takes it back.
+name: Update for phones
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Give the newest update to everyone, or undo it
+        type: choice
+        options: [everyone, undo]
+        required: true
+      runtime:
+        description: Runtime from the release's summary. Empty means the one in main
+        type: string
+permissions:
+  contents: read
+jobs:
+  ota:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - env:
+          ACTION: ${{ inputs.action }}
+          RUNTIME: ${{ inputs.runtime }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
+        run: |
+          runtime=${RUNTIME:-$(node -p 'require("./app/app.config.js").runtimeVersion')}
+          bash .github/server.sh "ota $ACTION $runtime" < /dev/null

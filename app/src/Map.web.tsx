@@ -1,1 +1,1 @@
-export { default } from "./DemoMap";
+export { default, DemoPin as PinArea } from "./DemoMap";

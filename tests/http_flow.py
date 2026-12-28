@@ -54,16 +54,18 @@ assert "warning" in call("rider","start",id=key,pin="0000")
 assert call("rider","start",id=key,pin=pin)=={}
 assert call("rider","finish",id=key)=={}
 assert "error" in call("rider","finish",id=key)
-p=call("customer","fare",id=key)
-assert p["amount"]==48 and p["user"]=="rider"
-assert call("customer","simulate",id=p["id"])=={}
-assert call("rider","snapshot")["payments"][0]["state"]=="settling"
-assert call("admin","bank",id=p["id"])=={}
-assert call("customer","snapshot")["payments"][0]["state"]=="settled"
+p=call("customer","snapshot")["payments"][0]
+assert p["amount"]==48 and p["user"]=="rider" and p["upi"]=="rider@example" and p["state"]=="pending"
+assert "error" in call("customer","received",id=key) and "error" in call("rider","simulate",id=p["id"])
+assert call("rider","received",id=key)=={}
+assert call("customer","snapshot")["payments"][0]["state"]=="paid"
+p=call("rider","pass")
+assert "error" in call("customer","simulate",id=p["id"]) and call("rider","simulate",id=p["id"])=={}
+assert call("rider","snapshot")["me"]["autopay"]==p["id"] and call("rider","stop")=={} and "error" in call("rider","stop")
 assert call("admin","announce",audience="riders",title="Update",body="Check rates")=={}
 assert call("rider","snapshot")["me"]["inbox"][0]["body"]=="Check rates"
 assert all(n["body"]!="Check rates" for n in call("new","snapshot")["me"]["inbox"])
-print("Passed HTTP checks for authentication, roles, duplicate requests, trip PIN, fares, settlement and announcements")
+print("Passed HTTP checks for authentication, roles, duplicate requests, trip PIN, fares, auto-pay and announcements")
 before=call("customer","snapshot")
 if "version" in before:
     assert call("customer","snapshot",version=before["version"],hour=(before["now"]+19800)//3600)["unchanged"]
@@ -89,7 +91,7 @@ zone=settings["zones"][0]
 assert "error" in call("rider","zone",zone=zone,revision=settings["zones_rev"])
 zone["prices"][0][1]=145
 assert call("admin","zone",zone=zone,revision=settings["zones_rev"])=={}
-q=call("customer","quote",unit="hour",units=2,**{"from":a,"to":{"lat":29.159,"lng":75.711,"label":"Hisar Junction"}})
+q=call("customer","quote",unit="hour",units=2,**{"from":a,"to":{"lat":29.159,"lng":75.711,"label":"<b>Yash</b> & co"}})
 assert q["options"][0]["amount"]==290
 print("Zone authority and package pricing passed")
 
@@ -99,7 +101,7 @@ def page(token):
             return r.status, r.read().decode()
     except HTTPError as err:
         return err.code, err.read().decode()
-assert call("customer","name",name="<b>Yash</b> & co")=={}
+assert "error" in call("customer","name",name="<b>Yash</b> & co") and "error" in call("customer","name",name="123")
 assert call("customer","book",id=q["id"],vehicle="Bike")=={}
 key=q["id"]
 assert "error" in call("customer","share",id=key)
@@ -119,13 +121,13 @@ assert call("second","start",id=key,pin=trip["pin"])=={}
 assert call("second","finish",id=key)=={}
 status,text=page(link)
 assert status==200 and "This ride ended" in text and "Nikhil" not in text and "http-equiv" not in text
-assert "error" in call("customer","cash",id=key) and "error" in call("customer","quote",**{"from":a,"to":trip["to"]})
-assert call("second","cash",id=key)=={} and "error" in call("second","cash",id=key)
-assert call("customer","snapshot")["payments"][0]["state"]=="cash"
+assert "error" in call("customer","received",id=key) and "error" in call("customer","quote",**{"from":a,"to":trip["to"]})
+assert call("second","received",id=key)=={} and "error" in call("second","received",id=key)
+assert call("customer","snapshot")["payments"][0]["state"]=="paid"
 assert call("customer","review",id=key,rating=5)=={}
 assert call("customer","quote",**{"from":a,"to":trip["to"]})["options"]
-print("Cash, ratings and the live trip link passed")
-assert call("new","apply",vehicle="Bike",plate="HR 20 ZZ 1111",licence="HR-0619850034761")=={}
+print("Fares, ratings and the live trip link passed")
+assert call("new","apply",vehicle="Bike",plate="HR 20 ZZ 1111",licence="HR-0619850034761",upi="ravi@okbank")=={}
 assert next(u for u in call("admin","snapshot")["users"] if u["id"]=="new")["applied"]
 assert call("admin","decline",id="new",reason="Number does not match")=={}
 assert call("new","snapshot")["me"]["inbox"][0]["body"]=="Number does not match"

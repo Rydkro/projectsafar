@@ -41,6 +41,15 @@ impl Db {
         }
         self.conn.as_mut().context("Database unavailable")
     }
+    /// Runs one job and drops the connection if it fails: after a timeout, the late reply would
+    /// be read as the answer to the next command.
+    pub fn run<T>(&mut self, job: impl FnOnce(&mut Conn) -> Result<T>) -> Result<T> {
+        let done = job(self.get()?);
+        if done.is_err() {
+            self.conn = None
+        }
+        done
+    }
 }
 /// Everyone still signed in, as {hash of the token: (account, end)}
 pub fn sessions(db: &mut Conn) -> Result<HashMap<String, (String, i64)>> {
@@ -52,6 +61,11 @@ pub fn sessions(db: &mut Conn) -> Result<HashMap<String, (String, i64)>> {
         .map(|(k, id, end)| (k, (id, end)))
         .collect())
 }
+/// When the daily backup last worked, written by prod/compose.yaml. 0 if it never did
+pub fn backup(db: &mut Conn) -> Result<i64> {
+    let at = db.query_first::<String, _>("SELECT body FROM settings WHERE id=2")?;
+    Ok(at.and_then(|x| x.parse().ok()).unwrap_or(0))
+}
 pub fn remember(db: &mut Conn, key: &str, account: &str, end: i64) -> Result<()> {
     let sql = "REPLACE INTO sessions(id,account_id,expires) VALUES(?,?,?)";
     Ok(db.exec_drop(sql, (key, account, end))?)
@@ -59,19 +73,12 @@ pub fn remember(db: &mut Conn, key: &str, account: &str, end: i64) -> Result<()>
 pub fn forget(db: &mut Conn, id: &str) -> Result<()> {
     Ok(db.exec_drop("DELETE FROM sessions WHERE id=? OR account_id=?", (id, id))?)
 }
-/// Latest state of each trip, fare and pass that changed in the last 24 hours: {"trip.completed": [count, rupees]}
-pub fn activity(db: &mut Conn) -> Result<Value> {
-    let rows: Vec<(String, i64, i64)> = db.query(
-        "SELECT CONCAT(IF(event_type='rides','trip',IF(COALESCE(details->>'$.ride','')='','pass','fare')),'.',
-        COALESCE(details->>'$.status',details->>'$.state')) k, COUNT(*), CAST(SUM(COALESCE(details->>'$.amount',0)) AS SIGNED)
-        FROM events WHERE id IN (SELECT MAX(id) FROM events WHERE event_type IN ('rides','transactions')
-        AND created_at >= NOW() - INTERVAL 1 DAY GROUP BY event_type,entity_id) GROUP BY k",
-    )?;
-    let groups: serde_json::Map<_, _> = rows
-        .into_iter()
-        .map(|(k, n, sum)| (k, json!([n, sum])))
-        .collect();
-    Ok(json!({"time":now(),"groups":groups}))
+/// A trip or payment that changed, for the figures in MongoDB. Nothing in it names a person
+pub struct Activity {
+    pub of: String,
+    pub kind: &'static str,
+    pub state: String,
+    pub amount: i64,
 }
 pub fn start(url: &str, mut b: Board) -> Result<(Db, Board)> {
     let mut db = connect(url)?;
@@ -82,19 +89,22 @@ pub fn start(url: &str, mut b: Board) -> Result<(Db, Board)> {
         db.query_drop(sql)?
     }
     for raw in db.query::<String, _>("SELECT body FROM accounts")? {
-        b.users.push(serde_json::from_str(&raw)?)
+        b.users
+            .push(serde_json::from_str::<rydkro_core::Row<_>>(&raw)?)
     }
     for raw in db.query::<String, _>("SELECT body FROM rides ORDER BY seq")? {
-        b.rides.push(serde_json::from_str(&raw)?)
+        b.rides
+            .push(serde_json::from_str::<rydkro_core::Row<_>>(&raw)?)
     }
     for raw in db.query::<String, _>("SELECT body FROM transactions ORDER BY seq")? {
-        b.payments.push(serde_json::from_str(&raw)?)
+        b.payments
+            .push(serde_json::from_str::<rydkro_core::Row<_>>(&raw)?)
     }
     if let Some(raw) = db.query_first::<String, _>("SELECT body FROM settings WHERE id=1")? {
         (b.price, b.days, b.settings) = serde_json::from_str(&raw)?
     }
     b.settings.interval = 20;
-    b.count_stars();
+    b.prepare();
     let db = Db {
         url: url.into(),
         conn: Some(db),
@@ -102,79 +112,75 @@ pub fn start(url: &str, mut b: Board) -> Result<(Db, Board)> {
     };
     Ok((db, b))
 }
-pub fn persist(db: &mut Conn, prev: &Board, b: &Board) -> Result<()> {
+/// Rows per statement. Rows are a few KB, so this stays far below MySQL's 64 MB max_allowed_packet
+const BATCH: usize = 200;
+pub fn persist(db: &mut Conn, prev: &Board, b: &Board) -> Result<Vec<Activity>> {
     let mut writes = vec![];
-    for (i, u) in b.users.iter().enumerate() {
-        if prev.users.get(i) != Some(u) {
-            writes.push((
-                "accounts",
-                &u.id,
-                json!(u),
-                prev.users.get(i).is_none_or(|a| {
-                    a.approved != u.approved
-                        || a.vendor != u.vendor
-                        || a.until != u.until
-                        || a.online != u.online
-                }),
-            ))
-        }
+    for (_, u) in b.users.changed(&prev.users) {
+        writes.push(("accounts", &u.id, json!(u)))
     }
-    for (i, r) in b.rides.iter().enumerate() {
-        if prev.rides.get(i) != Some(r) {
-            writes.push(("rides", &r.id, json!(r), true))
-        }
+    for (_, r) in b.rides.changed(&prev.rides) {
+        writes.push(("rides", &r.id, json!(r)))
     }
-    for (i, p) in b.payments.iter().enumerate() {
-        if prev.payments.get(i) != Some(p) {
-            writes.push(("transactions", &p.id, json!(p), true))
-        }
+    for (_, p) in b.payments.changed(&prev.payments) {
+        writes.push(("transactions", &p.id, json!(p)))
     }
     let settings = (b.price, b.days, &b.settings);
     let updated = settings != (prev.price, prev.days, &prev.settings);
     if !updated && writes.is_empty() {
-        return Ok(());
+        return Ok(vec![]);
     }
+    let mut news = vec![];
     let mut tx = db.start_transaction(TxOpts::default())?;
     if updated {
         let raw = serde_json::to_string(&settings)?;
-        tx.exec_drop("REPLACE INTO settings(id,body) VALUES(1,?)", (&raw,))?;
-        tx.exec_drop(
-            "INSERT INTO events(entity_id,event_type,details) VALUES('1','settings',?)",
-            (&raw,),
-        )?
+        tx.exec_drop("REPLACE INTO settings(id,body) VALUES(1,?)", (&raw,))?
     }
-    for (table, id, mut doc, log) in writes {
-        let exists: Option<String> = tx.exec_first(
-            format!("SELECT id FROM {table} WHERE id=? FOR UPDATE"),
-            (id,),
-        )?;
-        if exists.is_some() {
-            tx.exec_drop(
-                format!("UPDATE {table} SET body=? WHERE id=?"),
-                (doc.to_string(), id),
+    let tables = writes.chunk_by(|a, b| a.0 == b.0);
+    for rows in tables.flat_map(|t| t.chunks(BATCH)) {
+        let table = rows[0].0;
+        let marks = vec!["?"; rows.len()].join(",");
+        let known: HashSet<String> = tx
+            .exec(
+                format!("SELECT id FROM {table} WHERE id IN ({marks}) FOR UPDATE"),
+                rows.iter().map(|x| x.1).collect::<Vec<_>>(),
             )?
-        } else {
+            .into_iter()
+            .collect();
+        let (old, new): (Vec<_>, Vec<_>) = rows.iter().partition(|x| known.contains(x.1));
+        // Only a known id may update. A new row with a phone or ride that is taken must fail, not
+        // overwrite the row that has it.
+        for (rows, clause) in [(old, "AS n ON DUPLICATE KEY UPDATE body=n.body"), (new, "")] {
+            if rows.is_empty() {
+                continue;
+            }
+            let marks = vec!["(?,?)"; rows.len()].join(",");
+            let values: Vec<mysql::Value> = rows
+                .iter()
+                .flat_map(|(_, id, doc)| [id.into(), doc.to_string().into()])
+                .collect();
             tx.exec_drop(
-                format!("INSERT INTO {table}(id,body) VALUES(?,?)"),
-                (id, doc.to_string()),
+                format!("INSERT INTO {table}(id,body) VALUES {marks} {clause}"),
+                values,
             )?
         }
-        if log {
-            // The log outlives a deleted account, so nothing personal goes in
-            for key in [
-                "token", "inbox", "pin", "url", "phone", "pos", "from", "to", "fare", "issue",
-                "name", "plate", "offers", "declined", "licence", "share",
-            ] {
-                doc.as_object_mut().unwrap().remove(key);
-            }
-            tx.exec_drop(
-                "INSERT INTO events(entity_id,event_type,details) VALUES(?,?,?)",
-                (id, table, doc.to_string()),
-            )?
+        for (_, id, doc) in rows.iter().filter(|_| table != "accounts") {
+            let text = |key: &str| doc[key].as_str().unwrap_or_default();
+            let kind = match (table, text("ride")) {
+                ("rides", _) => "trip",
+                (_, "") => "pass",
+                _ => "fare",
+            };
+            news.push(Activity {
+                of: format!("{kind}-{id}"),
+                kind,
+                state: text(if kind == "trip" { "status" } else { "state" }).into(),
+                amount: doc["amount"].as_i64().unwrap_or(0),
+            })
         }
     }
     tx.commit()?;
-    Ok(())
+    Ok(news)
 }
 #[test]
 #[ignore = "requires an empty disposable MySQL rydkro_test database"]
@@ -198,6 +204,7 @@ fn mysql_roundtrip() -> Result<()> {
     let mut b = Board::demo(t);
     b.settings.trial = 8;
     let mut idx = 0;
+    let mut news = vec![];
     for (who, v) in [
         (
             "customer",
@@ -213,13 +220,12 @@ fn mysql_roundtrip() -> Result<()> {
         ("rider", json!({"op":"arrive","id":"test1"})),
         ("rider", json!({"op":"start","id":"test1","pin":"5678"})),
         ("rider", json!({"op":"finish","id":"test1"})),
-        ("customer", json!({"op":"simulate","id":"fare-test1"})),
-        ("admin", json!({"op":"bank","id":"fare-test1"})),
+        ("rider", json!({"op":"received","id":"test1"})),
         ("rider", json!({"op":"pass"})),
-        ("rider", json!({"op":"simulate","id":"test11"})),
+        ("rider", json!({"op":"simulate","id":"test10"})),
         (
             "new",
-            json!({"op":"apply","vehicle":"Bike","plate":"HR 20 A 1","licence":"HR-0619850034761"}),
+            json!({"op":"apply","vehicle":"Bike","plate":"HR 20 A 1","licence":"HR-0619850034761","upi":"ravi.k@okbank"}),
         ),
         (
             "admin",
@@ -241,12 +247,16 @@ fn mysql_roundtrip() -> Result<()> {
         )
         .unwrap();
         b.changes(&before, t);
-        persist(db.get()?, &before, &b)?;
+        news.extend(persist(db.get()?, &before, &b)?);
     }
-    let groups = activity(db.get()?)?["groups"].clone();
-    assert_eq!(groups["trip.completed"], json!([1, 0]));
-    assert_eq!(groups["fare.settled"], json!([1, 48]));
-    assert_eq!(groups["pass.paid"], json!([1, 500]));
+    let seen = |of: &str| {
+        news.iter()
+            .rfind(|x| x.of == of)
+            .map(|x| (x.kind, x.state.as_str(), x.amount))
+    };
+    assert_eq!(seen("trip-test1"), Some(("trip", "completed", 0)));
+    assert_eq!(seen("fare-fare-test1"), Some(("fare", "paid", 48)));
+    assert_eq!(seen("pass-test10"), Some(("pass", "paid", 500)));
     for (key, end) in [("live", t + 60), ("ended", t - 60), ("left", t + 60)] {
         remember(db.get()?, key, "customer", end)?;
     }
@@ -264,15 +274,82 @@ fn mysql_roundtrip() -> Result<()> {
     assert_eq!(restored.settings.zones.len(), 1);
     assert_eq!(restored.settings.zones[0].prices[0][0], 12);
     assert_eq!(restored.payments.len(), 2);
-    assert_eq!(restored.payments[0].state, "settled");
+    assert_eq!(restored.payments[0].state, "paid");
     assert_eq!(restored.payments[1].state, "paid");
     assert_eq!(restored.rides.len(), 1);
     assert!(!restored.user("customer").unwrap().inbox.is_empty());
     assert_eq!(restored.user("new").unwrap().licence, "HR-0619850034761");
     assert!(restored.shared("test5", t).is_some());
-    let mut count = |sql: &str| -> Result<u64> { Ok(db.get()?.query_first(sql)?.unwrap()) };
-    assert!(count("SELECT COUNT(*) FROM events")? >= 10);
-    let personal = "SELECT COUNT(*) FROM events WHERE CONCAT(details) REGEXP 'HR 20|HR-06|test5|000000000|Aman|Sector'";
-    assert_eq!(count(personal)?, 0);
+
+    // MySQL can hold the lock of a dropped connection for a moment
+    let save = |db: &mut Db, old: &Board, new: &Board| {
+        for _ in 0..20 {
+            if db.run(|c| persist(c, old, new)).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        panic!("Saving did not recover");
+    };
+    // A reply that comes after the timeout must not be taken for the answer to the next command
+    let mut b = restored.clone();
+    b.users[0].name = "Late".into();
+    assert!(db.run(|c| Ok(c.query_drop("SELECT SLEEP(6)")?)).is_err());
+    assert!(!db.up() && db.retry == 0);
+    save(&mut db, &restored, &b);
+
+    // A new account with a taken phone fails and changes nothing, also next to a valid change
+    let mut taken = b.clone();
+    taken.users[1].name = "Lost".into();
+    taken.add_user(User {
+        id: "thief".into(),
+        phone: b.users[0].phone.clone(),
+        ..Default::default()
+    });
+    let error = db.run(|c| persist(c, &b, &taken)).err().unwrap();
+    assert!(error.to_string().contains("Duplicate entry"), "{error:#}");
+    assert!(!db.up() && db.retry == 0);
+
+    // More rows than one batch
+    let before = b.clone();
+    for i in 0..5000 {
+        b.add_user(User {
+            id: format!("many{i}"),
+            phone: format!("8{i:09}"),
+            ..Default::default()
+        });
+    }
+    for i in 0..500 {
+        let mut ride = b.rides[0].clone();
+        ride.id = format!("ride{}", 999 - i);
+        let mut fare = b.payments[0].clone();
+        (fare.id, fare.ride) = (format!("fare-{}", ride.id), ride.id.clone());
+        b.rides.push(ride);
+        b.payments.push(fare);
+    }
+    save(&mut db, &before, &b);
+    let before = b.clone();
+    for u in b.users.iter_mut() {
+        u.notify("News", "Bookings are open again", "", t, 0)
+    }
+    let began = Instant::now();
+    db.run(|c| persist(c, &before, &b))?;
+    let took = began.elapsed();
+    println!("{} changed accounts saved in {took:?}", b.users.len());
+    assert!(took < Duration::from_secs(5));
+    drop(db);
+    let (_db, restored) = start(&url, Board::new(500, 30))?;
+    assert_eq!(restored.users.len(), b.users.len());
+    for u in b.users.iter() {
+        let saved = restored.user(&u.id).unwrap();
+        assert!(json!(saved) == json!(u), "{}", u.id);
+    }
+    let order = |b: &Board| {
+        let rides = b.rides.iter().map(|r| r.id.clone());
+        rides
+            .chain(b.payments.iter().map(|p| p.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&restored), order(&b));
     Ok(())
 }

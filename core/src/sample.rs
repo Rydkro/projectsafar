@@ -6,7 +6,7 @@ impl Board {
         extra.name = "Nikhil Rao".into();
         extra.id = "second".into();
         extra.phone = "0000000006".into();
-        extra.vendor = "test_second".into();
+        extra.upi = "second@example".into();
         extra.plate = "HR 20 AS 8372".into();
         extra.pos.lat = 29.135;
         b.users.push(extra);
@@ -26,18 +26,18 @@ impl Board {
             };
             let from = places[(i * 5) % 6].clone();
             let to = places[(i * 5 + 1 + i % 4) % 6].clone();
-            let route = demo_route(&from, &to);
+            let route = demo_route(&[&from, &to]);
             let amount = payout(route.meters, rate);
             let cancelled = i == 6 || i == 15;
             let created = now - ((20 - i) as i64 * 1800);
             let end = created + if cancelled { 60 } else { route.seconds + 150 };
             let id = format!("sample-{:06}", 500100 + i);
-            let vendor = format!("test_{rider}");
-            b.rides.push(Ride {
+            b.rides.push(Row::from(Ride {
                 id: id.clone(),
                 customer: "customer".into(),
                 rider: rider.into(),
                 from,
+                via: vec![],
                 to,
                 fare: Fare {
                     zone: "Hisar Central".into(),
@@ -58,7 +58,6 @@ impl Board {
                 radius: 1.,
                 interval: 20,
                 steps: b.settings.steps.clone(),
-                vendor: vendor.clone(),
                 offers: vec![],
                 stage: 1,
                 confirm_window: 45,
@@ -68,6 +67,7 @@ impl Board {
                 locked: 0,
                 reason: if cancelled { "Pickup changed" } else { "" }.into(),
                 rating: if cancelled { 0 } else { 5 - (i % 2) as i64 },
+                guest: if cancelled { 0 } else { 5 - (i % 3 / 2) as i64 },
                 issue: if i == 14 {
                     "Please check my route distance."
                 } else {
@@ -77,12 +77,13 @@ impl Board {
                 reporter: if i == 14 { "customer" } else { "" }.into(),
                 resolved: false,
                 share: String::new(),
-            });
+                parcel: false,
+                receiver: String::new(),
+            }));
             if cancelled {
                 continue;
             }
-            let bank = i < 17;
-            b.payments.push(Payment {
+            b.payments.push(Row::from(Payment {
                 id: format!("test-fare-{}", 840100 + i),
                 user: rider.into(),
                 amount,
@@ -91,28 +92,22 @@ impl Board {
                 created: end,
                 url: String::new(),
                 ride: id,
-                vendor,
                 payer: "customer".into(),
-                order: format!("TEST-{i:06}"),
-                utr: if bank {
-                    format!("DEMO{:08}", 73001 + i)
-                } else {
-                    String::new()
-                },
+                order: String::new(),
                 paid_at: end + 10,
-                settled_at: if bank { end + 300 } else { 0 },
-                state: if bank { "settled" } else { "settling" }.into(),
-                attempt: 0,
-                extra: vec![],
-            })
+                state: "paid".into(),
+                sub: String::new(),
+            }))
         }
         let start = now - 86400;
         let u = b.user_mut("auto").unwrap();
         u.trial_end = start;
         u.until = start + 30 * 86400;
-        b.payments.insert(
+        u.autopay = "test-pass-810001".into();
+        let mut payments: Vec<_> = b.payments.into();
+        payments.insert(
             0,
-            Payment {
+            Row::from(Payment {
                 id: "test-pass-810001".into(),
                 user: "auto".into(),
                 payer: "auto".into(),
@@ -122,17 +117,14 @@ impl Board {
                 created: start - 20,
                 url: String::new(),
                 ride: String::new(),
-                vendor: String::new(),
-                order: "DEMO-PASS-1".into(),
-                utr: String::new(),
+                order: "DEMO".into(),
                 paid_at: start,
-                settled_at: 0,
                 state: "paid".into(),
-                attempt: 0,
-                extra: vec![],
-            },
+                sub: "test-pass-810001".into(),
+            }),
         );
-        for u in &mut b.users {
+        b.payments = payments.into();
+        for u in b.users.iter_mut() {
             let body = if u.approved {
                 "Check your rider pass before going online."
             } else {
@@ -140,7 +132,7 @@ impl Board {
             };
             u.notify("Welcome to Rydkro", body, "", now - 600, 0);
         }
-        b.count_stars();
+        b.prepare();
         b
     }
 }
@@ -149,7 +141,16 @@ fn demo_fares_balance() {
     let b = Board::sample(1800000000);
     assert_eq!(b.rides.len(), 20);
     assert_eq!(b.payments.len(), 19);
-    for r in &b.rides {
+    let v = b.snapshot("admin", 1800000000).unwrap();
+    let fares: i64 = b
+        .rides
+        .iter()
+        .filter(|r| r.status == "completed")
+        .map(|r| r.fare.amount)
+        .sum();
+    assert_eq!(v["totals"]["fares"][0], fares);
+    assert_eq!(v["totals"]["passes"][0], 500);
+    for r in b.rides.iter() {
         let orders: Vec<_> = b.payments.iter().filter(|p| p.ride == r.id).collect();
         if r.status == "completed" {
             assert_eq!(orders.len(), 1);

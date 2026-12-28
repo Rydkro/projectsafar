@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { ReactNode, useEffect, useRef, useState } from "react";
 import {
   View,
   ScrollView,
@@ -8,30 +8,28 @@ import {
   Linking,
   Platform,
   Share,
+  StyleSheet,
   ActivityIndicator,
+  Keyboard,
 } from "react-native";
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpDown,
+  Check,
   Banknote,
   Bell,
-  Check,
   ChevronDown,
   ChevronRight,
-  CircleUserRound,
   History,
-  House,
   LocateFixed,
-  MapPin,
   MapPinned,
   MessageCircle,
   Navigation,
   Phone,
   RefreshCw,
-  Route,
   Share2,
   ShieldCheck,
-  SlidersHorizontal,
   Star,
   Ticket,
   Trash,
@@ -39,19 +37,43 @@ import {
   Wallet,
   X,
 } from "./Icons";
-import { Avoid, Btn, Row, Field, Item, T, s } from "./UI";
-import { Rise, Scene, away } from "./Motion";
+import {
+  Avoid,
+  Btn,
+  Drawer,
+  Row,
+  Field,
+  Item,
+  Otp,
+  Popup,
+  Round,
+  T,
+  s,
+  Empty,
+  Radio,
+  StopDot,
+  LoadingHome,
+  LoadingRows,
+  Shimmer,
+} from "./UI";
+import { Beat, Ends, Plate, Road, Services, Stub, Tiles } from "./Ticket";
+import RoutePicker from "./RoutePicker";
+import { Drain, Rise, away } from "./Motion";
 import {
   Vehicle,
   Mark,
-  RoadArt,
+  mapColors,
   saffron,
   orange,
+  primary,
   green,
   ink,
   muted,
   red,
   border,
+  surface,
+  edge,
+  accent,
 } from "./Art";
 import {
   Board,
@@ -62,29 +84,65 @@ import {
   Client,
   Rating,
   places,
+  brief,
   date,
+  day,
   clock,
   km,
   mins,
   active,
+  nameOf,
+  upiLink,
+  OFFLINE,
+  SLOW,
 } from "./data";
 import Map from "./Map";
+import { offsetKm } from "./camera";
 import { ring } from "./AlertTone";
-import { Unit, Fare } from "./data";
+import { Need, Payment, Unit, Fare } from "./data";
+import Qr from "./Qr";
+function paymentStatus(p: Payment) {
+  const labels: Record<string, string> = {
+    pending: p.ride ? "Awaiting payment" : "Not finished",
+    unpaid: "Not received",
+    failed: "Payment failed",
+    waived: "Fare waived",
+  };
+  return p.paid ? "Paid" : labels[p.state] || p.state;
+}
 function billing(f: Fare) {
   return f.unit === "km" || !f.unit
     ? "Distance"
     : f.units + " " + f.unit + (f.units === 1 ? "" : "s");
 }
 import Avatar from "./Avatar";
+/** A spinner that says so when it takes long */
+function Wait() {
+  const [slow, set] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => set(true), 5000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <Row>
+      <ActivityIndicator color={orange} />
+      {slow && <T b={700}>Slow connection. Please wait.</T>}
+    </Row>
+  );
+}
+const apart = (p: Point, q: Point) => {
+  const { x, y } = offsetKm(p, q);
+  return Math.hypot(x, y);
+};
 function Stars({ of }: { of?: Rating }) {
-  if (!of?.count) return null;
+  if (!of) return null;
   return (
     <Row g={4}>
       <Star size={13} color={saffron} />
       <T n={12} b={700}>
-        {of.stars.toFixed(1)} · {of.count}{" "}
-        {of.count === 1 ? "rating" : "ratings"}
+        {of.count
+          ? `${of.stars.toFixed(1)} · ${of.count} ${of.count === 1 ? "rating" : "ratings"}`
+          : "New, no ratings yet"}
       </T>
     </Row>
   );
@@ -105,8 +163,93 @@ type Page =
   | "inbox"
   | "name"
   | "apply"
+  | "upi"
+  | "alerts"
+  | "receiver"
   | "logout"
-  | "delete";
+  | "delete"
+  | "sure";
+/** These open over the screen the person is on. Everything else fills the screen. */
+const popups: Page[] = [
+  "pricing",
+  "report",
+  "finish",
+  "cancel",
+  "mode",
+  "name",
+  "upi",
+  "alerts",
+  "receiver",
+  "logout",
+  "delete",
+  "sure",
+];
+const styles = StyleSheet.create({
+  again: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 64,
+  },
+  trip: {
+    borderRadius: 0,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: border,
+  },
+  news: {
+    position: "absolute",
+    top: 10,
+    right: 11,
+    borderWidth: 1.5,
+    borderColor: "white",
+    width: 11,
+    height: 11,
+    backgroundColor: primary,
+  },
+  done: { width: 68, height: 68, borderRadius: 34, backgroundColor: green },
+  strip: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 9,
+    paddingHorizontal: 15,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: edge,
+    backgroundColor: surface,
+  },
+  between: {
+    flex: 1,
+    minWidth: 12,
+    height: 2.5,
+    borderRadius: 2,
+    backgroundColor: "#A9B4C0",
+  },
+  // Frosted glass: see-through white, light on its upper rim, shadow below
+  where: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    minHeight: 66,
+    paddingLeft: 20,
+    paddingRight: 8,
+    borderRadius: 33,
+    borderWidth: 1.5,
+    borderColor: edge,
+    backgroundColor: "#E3E8EECC",
+    boxShadow: "inset 0 2px 1px #FFFFFF, 0 8px 20px #17213126",
+  },
+  go: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: primary,
+  },
+});
+
 export default function Mobile({
   client,
   top = 0,
@@ -116,7 +259,9 @@ export default function Mobile({
   top?: number;
   bottom?: number;
 }) {
-  const { ask, demo, preview } = client;
+  const { demo, preview } = client;
+  const [overview, setOverview] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [b, set] = useState<Board>(),
     [error, err] = useState(""),
     [busy, wait] = useState(false),
@@ -127,8 +272,12 @@ export default function Mobile({
       demo ? places[0] : undefined,
     ),
     [drop, end] = useState<Point | undefined>(demo ? places[1] : undefined),
+    [via, stopAt] = useState<Point[]>([]),
+    [quoting, price] = useState(false),
     [quote, setQuote] = useState<Quote>(),
-    [kind, select] = useState<Kind>("Bike");
+    [kind, select] = useState<Kind>("Bike"),
+    [parcel, send] = useState(false),
+    [receiver, reach] = useState("");
   const [unit, setUnit] = useState<Unit>("km"),
     [units, setUnits] = useState(1);
   function pricing() {
@@ -136,9 +285,7 @@ export default function Mobile({
     setUnits(quote?.options[0]?.units || 1);
     open("pricing");
   }
-  const [focus, choose] = useState<"from" | "to">("to"),
-    [q, query] = useState(""),
-    [results, list] = useState<Point[]>([]),
+  const [focus, choose] = useState(1),
     [text, input] = useState(""),
     [selected, show] = useState(""),
     [reset, center] = useState(0);
@@ -146,7 +293,9 @@ export default function Mobile({
     vehicle: "Bike" as Kind,
     plate: "",
     licence: "",
+    upi: "",
   });
+  const [expandedPayment, expandPayment] = useState("");
   const [dismissed, dismiss] = useState("");
   const [near, nearby] = useState<{
       unserved?: boolean;
@@ -154,109 +303,168 @@ export default function Mobile({
       nearby: Board["nearby"];
     }>(),
     [tick, time] = useState(0);
-  const polling = useRef(true);
+  const riding = useRef(false),
+    retryAt = useRef(0);
   const startup = useRef(false),
     last = useRef(""),
     seq = useRef(0),
     applied = useRef(0),
     working = useRef(false);
-  function open(p: Page) {
+  const stack = useRef<Page[]>([]);
+  const popup = popups.includes(page);
+  const under = popup
+    ? stack.current.findLast((p) => !popups.includes(p)) || "home"
+    : page;
+  const [question, setQuestion] = useState({
+    title: "",
+    body: "",
+    yes: "",
+    op: "",
+    id: "",
+  });
+  function shut() {
+    if (!working.current && !leaving) back();
+  }
+  /** For steps that one wrong tap must not take */
+  function sure(q: typeof question) {
+    setQuestion(q);
+    open("sure");
+  }
+  function navigate(p: Page) {
+    Keyboard.dismiss();
     err("");
     input("");
     go(p);
   }
+  function open(p: Page) {
+    if (p === page) return;
+    if (p === "home") stack.current = [];
+    else stack.current.push(page);
+    navigate(p);
+  }
+  function back() {
+    if (working.current && page === "logout") return;
+    navigate(stack.current.pop() || "home");
+  }
   const hour = useRef(0);
   const lost = useRef("");
+  const [net, link] = useState<"" | "slow" | "off">("");
+  const waiting = useRef(0);
   const version = useRef<number | undefined>(undefined);
-  async function sync() {
+  const updated = useRef(false);
+  /** A tap also brings back the new screen, so it takes one trip to the server and not two */
+  const ask: Client["ask"] = async (v) => {
+    if (!working.current || v.op === "snapshot") return client.ask(v);
     const n = ++seq.current;
+    const { fresh, ...reply } = await client.ask({ ...v, fresh: true });
+    if (fresh) {
+      updated.current = true;
+      await land(n, fresh);
+    }
+    return reply;
+  };
+  async function land(
+    n: number,
+    data: Board & { version?: number; unchanged?: boolean },
+  ) {
+    // Slow replies overlap; dropping all but the newest would never show any
+    if (n <= applied.current) return;
+    applied.current = n;
+    const old = lost.current;
+    lost.current = "";
+    link("");
+    if (old) err((m) => (m === old ? "" : m));
+    time(data.now);
+    if (data.unchanged) return;
+    version.current = data.version;
+    hour.current = Math.floor((data.now + 19800) / 3600);
+    const ride = data.rides.find(active);
+    if (!data.me.approved && !ride) mode(false);
+    if (ride) {
+      // A search moves in and out of "offered" while the customer may be typing
+      const token =
+        ride.id + (ride.status === "searching" ? "offered" : ride.status);
+      if (token !== last.current) {
+        last.current = token;
+        mode(ride.rider === data.me.id);
+        stack.current = [];
+        setOverview(false);
+        go("home");
+        input("");
+        err("");
+        setQuote(undefined);
+        stopAt([]);
+        end(undefined);
+      }
+    } else if (last.current) {
+      const finished = data.rides.find((r) => last.current.startsWith(r.id));
+      if (finished) {
+        show(finished.id);
+        stack.current = [];
+        go("receipt");
+        input("");
+        err("");
+      }
+      last.current = "";
+    }
+    const first = !startup.current;
+    if (first) {
+      startup.current = true;
+      if (!ride && data.me.approved) {
+        mode(true);
+        if (data.me.until <= data.now) go("pass");
+      }
+      if (!data.me.approved && !ride) mode(false);
+      if (
+        !ride &&
+        !data.me.approved &&
+        !client.initialRider &&
+        !data.me.online &&
+        preview
+      )
+        await calculate(places.slice(0, 2)).catch((e) => err(e.message));
+    }
+    riding.current = !!ride || data.me.online;
+    set(data);
+    if (first)
+      client.ready?.(ride?.status === "offered" && ride.rider === data.me.id);
+  }
+  async function sync(wait = 0) {
+    const n = ++seq.current;
+    waiting.current++;
+    const late = setTimeout(() => link((v) => v || "slow"), (wait + 5) * 1000);
     try {
       const data: Board & { version?: number; unchanged?: boolean } = await ask(
-        { op: "snapshot", version: version.current, hour: hour.current },
+        { op: "snapshot", version: version.current, hour: hour.current, wait },
       );
-      // Slow replies overlap; dropping all but the newest would never show any
-      if (n <= applied.current) return;
-      applied.current = n;
-      const old = lost.current;
-      lost.current = "";
-      if (old) err((m) => (m === old ? "" : m));
-      time(data.now);
-      if (data.unchanged) return;
-      version.current = data.version;
-      hour.current = Math.floor((data.now + 19800) / 3600);
-      let ride = data.rides.find(active);
-      if (!data.me.approved && !ride) mode(false);
-      if (ride) {
-        // A search moves in and out of "offered" while the customer may be typing
-        const token =
-          ride.id + (ride.status === "searching" ? "offered" : ride.status);
-        if (token !== last.current) {
-          last.current = token;
-          mode(ride.rider === data.me.id);
-          go("home");
-          input("");
-          err("");
-          setQuote(undefined);
-        }
-      } else if (last.current) {
-        const finished = data.rides.find((r) => last.current.startsWith(r.id));
-        if (finished) {
-          show(finished.id);
-          go("receipt");
-          input("");
-          err("");
-        }
-        last.current = "";
-      }
-      if (!startup.current) {
-        startup.current = true;
-        if (!ride && data.me.approved) {
-          mode(true);
-          if (data.me.until <= data.now) go("pass");
-        }
-        if (!data.me.approved && !ride) mode(false);
-        if (
-          !ride &&
-          !data.me.approved &&
-          !client.initialRider &&
-          !data.me.online &&
-          preview
-        )
-          await calculate(places[0], places[1]).catch((e) => err(e.message));
-      }
-      polling.current = !!(
-        preview ||
-        ride ||
-        data.me.online ||
-        data.payments.some(
-          (p) =>
-            !p.paid &&
-            p.state === "pending" &&
-            ((p.ride && p.payer === data.me.id) || data.now - p.created < 1800),
-        )
-      );
-      set(data);
-      time(data.now);
+      await land(n, data);
     } catch (e: any) {
       if (e.message === "Sign in again" && client.logout) client.logout();
       else {
-        polling.current = true;
+        retryAt.current = Date.now() + 3000;
+        if (!startup.current) client.ready?.(false);
         lost.current = e.message;
-        err(e.message);
+        // The strip at the bottom says it, without covering the last update
+        if (e.message === OFFLINE || e.message === SLOW)
+          link(e.message === OFFLINE ? "off" : "slow");
+        else err(e.message);
       }
+    } finally {
+      clearTimeout(late);
+      waiting.current--;
     }
   }
   async function run(f: () => Promise<void>) {
     if (working.current) return;
     working.current = true;
+    updated.current = false;
     wait(true);
     err("");
     try {
       await f();
-      await sync();
+      if (!updated.current) await sync();
     } catch (e: any) {
       // The server may have done it and only the reply was lost
-      polling.current = true;
       err(e.message || "Please try again");
     } finally {
       wait(false);
@@ -267,9 +475,17 @@ export default function Mobile({
     sync();
     const h = setInterval(
       () => {
-        if (!working.current && polling.current) sync();
+        if (
+          working.current ||
+          waiting.current ||
+          Date.now() < retryAt.current ||
+          AppState.currentState === "background"
+        )
+          return;
+        // The server answers as soon as something changes. On a trip a lost line shows sooner
+        sync(preview ? 0 : riding.current ? 10 : 25);
       },
-      preview ? 850 : 1800,
+      preview ? 850 : 500,
     );
     return () => {
       clearInterval(h);
@@ -306,8 +522,15 @@ export default function Mobile({
     if (!client.locate) return;
     const pos = await client.locate();
     if (use) {
+      if (pos.rough)
+        err("Your phone shares only a rough location. Check the pickup.");
       origin((p) => (keep && p) || pos);
       if (!keep) setQuote(undefined);
+      // The rider needs an address, not the words "Current location"
+      nameOf(client, pos).then((label) => {
+        if (label !== "Pinned location")
+          origin((p) => (p === pos ? { ...pos, label } : p));
+      });
       center((n) => n + 1);
     }
     if (!use || me?.online || isDriver) await ask({ op: "locate", pos });
@@ -341,14 +564,17 @@ export default function Mobile({
         ask({ op: "locate", pos }).catch(retry);
       };
       const refresh = () => client.locate!().then(send, fail);
-      client
-        .watch(send, fail)
-        .then((f) => {
-          if (ended) f();
-          else stop = f;
-        })
-        .catch(fail);
+      const start = () =>
+        client.watch!(send, fail)
+          .then((f) => {
+            if (ended) f();
+            else stop = f;
+          })
+          .catch(fail);
+      start();
       h = setInterval(() => {
+        // Android refuses to follow the rider when the app is left while it opens
+        if (!stop && AppState.currentState === "active") start();
         if (healthy)
           ask({ op: "heartbeat" })
             .then((v) => v.stale && refresh())
@@ -368,19 +594,43 @@ export default function Mobile({
     return () => clearInterval(h);
   }, [!!trip, !!quote, rider]);
   const startupGps = useRef(false);
+  const told = useRef(false);
+  const [needed, setNeeded] = useState<Need[]>();
+  // Coming back from the phone's settings must show the new state
   useEffect(() => {
-    if (Platform.OS !== "android" || page === "home") return;
+    if (page !== "alerts" || !client.needs) return;
+    const look = () => client.needs!().then(setNeeded, () => {});
+    look();
+    const h = AppState.addEventListener("change", (v) => {
+      if (v === "active") look();
+    });
+    return () => h.remove();
+  }, [page, client]);
+  // Asks about a payment the rider may just have finished in their UPI app
+  const check = useRef(() => {});
+  useEffect(() => {
+    if (page !== "pass") return;
+    const h = setInterval(() => check.current(), 10000);
+    return () => clearInterval(h);
+  }, [page]);
+  useEffect(() => {
+    const home = page === "home";
+    if (Platform.OS !== "android" || (home && !quote)) return;
     const h = BackHandler.addEventListener("hardwareBackPress", () => {
-      back();
+      if (home) clear();
+      else shut();
       return true;
     });
     return () => h.remove();
-  }, [page, !!trip]);
+  }, [page, leaving, !!quote]);
   useEffect(() => {
     const h = AppState.addEventListener("change", (state) => {
       if (state === "active") {
+        check.current();
         sync();
         if (!rider && !trip && pick) refreshNear(pick);
+        // Location may just have been allowed in the settings
+        if (!rider && !trip && !pick && !demo) gps(true, true).catch(() => {});
       }
     });
     return () => h.remove();
@@ -390,61 +640,104 @@ export default function Mobile({
       sync();
   }, [page]);
 
+  const searching =
+    !isDriver && (trip?.status === "searching" || trip?.status === "offered");
+  const approaching = trip?.status === "accepted" || trip?.status === "arrived";
+  const mapStage = searching
+    ? "search"
+    : approaching
+      ? "pickup"
+      : trip?.status === "started"
+        ? "trip"
+        : trip || quote
+          ? "route"
+          : "location";
+  const plan = [pick, ...via, drop];
+  const focusPoint = searching ? trip?.from : pick;
+  const nearRequest = useRef(0);
   function refreshNear(p: Point) {
+    const id = ++nearRequest.current;
     ask({ op: "nearby", pos: p })
-      .then(nearby)
-      .catch((e) => err(e.message));
+      .then((v) => {
+        if (id === nearRequest.current) nearby(v);
+      })
+      .catch(() => {
+        if (id === nearRequest.current) nearby(undefined);
+      });
   }
   useEffect(() => {
-    if (pick && !rider && !trip) refreshNear(pick);
-  }, [pick?.lat, pick?.lng, rider, !!trip]);
-  useEffect(() => {
-    let live = true;
-    list([]);
-    if (page !== "route") return;
-    if (demo) {
-      list(
-        places.filter((p) =>
-          (p.label + " " + p.address).toLowerCase().includes(q.toLowerCase()),
-        ),
-      );
+    if (!focusPoint || rider || (trip && !searching)) {
+      nearby(undefined);
       return;
     }
-    const timer = setTimeout(() => {
-      if (q.trim().length >= 3)
-        ask({ op: "places", query: q })
-          .then((v) => {
-            if (live) list(v.places);
-          })
-          .catch((e) => err(e.message));
-    }, 350);
+    if (!searching || trip?.status !== "offered" || !near)
+      refreshNear(focusPoint);
+    const timer = setInterval(() => {
+      if (AppState.currentState !== "background") refreshNear(focusPoint);
+    }, 20000);
     return () => {
-      live = false;
-      clearTimeout(timer);
+      clearInterval(timer);
+      nearRequest.current++;
     };
-  }, [q, page, focus]);
+  }, [
+    focusPoint?.lat,
+    focusPoint?.lng,
+    rider,
+    !!trip,
+    searching,
+    trip?.radius,
+  ]);
   async function calculate(
-    a = pick,
-    z = drop,
+    points: (Point | undefined)[] = plan,
     basis: Unit = quote?.options[0]?.unit || "km",
     count = quote?.options[0]?.units || 1,
+    as = parcel,
   ) {
-    if (!a || !z) throw Error("Choose pickup and destination");
-    const v: Quote = await ask({
-      op: "quote",
-      from: a,
-      to: z,
-      unit: basis,
-      units: count,
-    });
-    setQuote(v);
-    select(
-      v.options.some((f) => f.vehicle === kind) ? kind : v.options[0].vehicle,
-    );
+    const from = points[0],
+      to = points[points.length - 1],
+      via = points.slice(1, -1);
+    if (!from || !to) throw Error("Choose pickup and destination");
+    price(true);
+    try {
+      const v: Quote = await ask({
+        op: "quote",
+        from,
+        via,
+        to,
+        unit: basis,
+        units: count,
+        parcel: as,
+      });
+      if (!v.options.length) throw Error("No rides available for this route.");
+      setQuote(v);
+      select(
+        v.options.some((f) => f.vehicle === kind) ? kind : v.options[0].vehicle,
+      );
+    } finally {
+      price(false);
+    }
+  }
+  /** From the prices back to "Where to?" */
+  function clear() {
+    if (working.current) return;
+    setQuote(undefined);
+    stopAt([]);
+    end(undefined);
+  }
+  function travel(points: Point[]) {
+    origin(points[0]);
+    stopAt(points.slice(1, -1));
+    end(points[points.length - 1]);
   }
   async function book() {
     try {
-      await ask({ op: "book", id: quote!.id, vehicle: kind });
+      await ask({
+        op: "book",
+        id: quote!.id,
+        vehicle: kind,
+        ...(parcel && receiver && { receiver }),
+      });
+      reach("");
     } catch (e: any) {
       if (e.message !== "Refresh your fare before booking") throw e;
       // The server dropped this quote: a restart, a zone change or a newer quote elsewhere
@@ -453,24 +746,25 @@ export default function Mobile({
     }
   }
   if (!b || !me)
-    return (
-      <View style={[s.wrap, s.center, { gap: 18, padding: 20 }]}>
+    return error || net === "off" ? (
+      <View style={[s.wrap, s.center, { gap: 18, padding: 26 }]}>
         <Mark size={49} />
-        {error ? (
-          <>
-            <T>{error}</T>
-            <Btn title="Try again" on={sync} />
-            {client.logout && <Btn title="Sign out" on={client.logout} />}
-          </>
-        ) : (
-          <ActivityIndicator color={orange} />
-        )}
+        <T n={22} b={800}>
+          {error ? "Something went wrong" : "No internet"}
+        </T>
+        <T c={muted} style={{ textAlign: "center" }}>
+          {error || "Check your connection. We keep trying by ourselves."}
+        </T>
+        <Btn title="Try again" on={sync} />
+        {client.logout && <Btn title="Sign out" soft on={client.logout} />}
       </View>
+    ) : (
+      <LoadingHome top={top} />
     );
   const receipt = b.rides.find((r) => r.id === selected);
   const recent = b.rides
     .filter((r) => r.customer === me.id)
-    .flatMap((r) => [r.to, r.from])
+    .flatMap((r) => [r.to, ...r.via, r.from])
     .filter(
       (p, i, all) =>
         p.lat &&
@@ -490,7 +784,10 @@ export default function Mobile({
   const earnings = today.reduce((n, r) => n + r.fare.amount, 0);
   const due = b.payments.find(
     (p) =>
-      p.ride && p.state === "pending" && (rider ? p.user : p.payer) === me.id,
+      p.ride &&
+      (rider
+        ? p.user === me.id && p.state === "pending"
+        : p.payer === me.id && ["pending", "unpaid"].includes(p.state)),
   );
   function showDue() {
     show(due!.ride);
@@ -517,20 +814,9 @@ export default function Mobile({
       else after?.();
     });
   }
-  function route(f: "from" | "to" = "to") {
+  function route(f = via.length + 1) {
     choose(f);
-    query("");
-    setQuote(undefined);
     open("route");
-  }
-  function back() {
-    open(
-      ["name", "apply", "logout", "delete"].includes(page)
-        ? "account"
-        : page === "report" && receipt && !trip
-          ? "receipt"
-          : "home",
-    );
   }
   function locate() {
     run(async () => {
@@ -538,12 +824,24 @@ export default function Mobile({
         origin(places[0]);
         setQuote(undefined);
       } else await gps(true);
-      choose("to");
-      query("");
     });
+  }
+  async function register() {
+    await ask({ op: "push", token: await client.enable!() });
   }
   function online() {
     run(async () => {
+      const list = me!.online || !client.needs ? [] : await client.needs();
+      const missing = list.some((n) => !n.ok);
+      // Once per start of the app, and always for the location itself
+      if (missing && (page !== "alerts" || !list[0].ok)) {
+        setNeeded(list);
+        if (!list[0].ok || !told.current) {
+          told.current = true;
+          open("alerts");
+          return;
+        }
+      }
       const pos = me!.online ? null : demo ? me!.pos : await client.locate!();
       await ask({ op: "online", online: !me!.online, pos });
     });
@@ -553,7 +851,7 @@ export default function Mobile({
     run(async () => {
       if (me!.online) await ask({ op: "online", online: false });
       mode(value);
-      back();
+      open("home");
     });
   }
   function phone(num?: string, how = "tel:") {
@@ -566,51 +864,83 @@ export default function Mobile({
       vehicle: me!.vehicle || b!.settings.vehicles[0],
       plate: me!.plate,
       licence: me!.licence,
+      upi: me!.upi,
     });
     open("apply");
+  }
+  function upi() {
+    open("upi");
+    input(me!.upi);
   }
   const join = !me.approved && (
     <Item
       icon={Navigation}
       title="Become a rider"
-      sub={me.applied ? "Application sent" : "Earn with your bike, auto or cab"}
+      sub={me.applied ? "Application sent" : "Apply with your vehicle details"}
       on={apply}
     />
   );
-  function maps(p: Point) {
+  function maps(p: Point, via: Point[] = []) {
+    const at = (x: Point) => `${x.lat},${x.lng}`;
+    const stops = via.length ? "&waypoints=" + via.map(at).join("%7C") : "";
     Linking.openURL(
-      `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`,
+      `https://www.google.com/maps/dir/?api=1&destination=${at(p)}${stops}`,
     ).catch(() => err("Unable to open Maps"));
+  }
+  const helpful = b.settings.help || client.support;
+  function help() {
+    const { help } = b!.settings;
+    const text = trip ? `Rydkro ride #${trip.id.slice(0, 6)}: ` : "Rydkro: ";
+    Linking.openURL(
+      help
+        ? `https://wa.me/91${help}?text=${encodeURIComponent(text)}`
+        : "mailto:" + client.support,
+    ).catch(() => err("Write to " + (help || client.support)));
   }
   function report(r: Ride) {
     show(r.id);
     open("report");
   }
-  function rows(a?: Point, z?: Point) {
+  function rows(points: Point[]) {
     return (
-      <View style={{ gap: 9 }}>
-        {[a, z].map((p, i) => (
-          <Row key={i}>
-            <View
-              style={[
-                s.tiny,
-                {
-                  backgroundColor: i ? orange : green,
-                  borderRadius: i ? 2 : 10,
-                },
-              ]}
-            />
-            <T style={s.fill} lines={2} b={700}>
-              {p?.label || "Choose location"}
-            </T>
-          </Row>
-        ))}
+      <View style={{ gap: 11 }}>
+        <View
+          style={{
+            position: "absolute",
+            left: 6,
+            width: 2,
+            top: 12,
+            bottom: 12,
+            backgroundColor: "#A9B4C0",
+          }}
+        />
+        {points.map((p, i) => {
+          const name = brief(p.label),
+            rest = p.label.slice(name.length).replace(/^,\s*/, "");
+          return (
+            <Row key={i} g={13} style={{ alignItems: "flex-start" }}>
+              <View style={{ paddingTop: 4 }}>
+                <StopDot pickup={!i} between={i > 0 && i < points.length - 1} />
+              </View>
+              <View style={s.fill}>
+                <T n={15} lines={2} b={800}>
+                  {name}
+                </T>
+                {!!rest && (
+                  <T n={13} c={muted} lines={2}>
+                    {rest}
+                  </T>
+                )}
+              </View>
+            </Row>
+          );
+        })}
       </View>
     );
   }
   function share(r: Ride) {
     run(async () => {
-      let msg = `Follow this Rydkro ride from ${r.from.label} to ${r.to.label} with ${r.driver?.name}, ${r.driver?.plate}.`;
+      let msg = `Follow this Rydkro ${r.parcel ? "parcel" : "ride"} from ${r.from.label} to ${r.to.label} with ${r.driver?.name}, ${r.driver?.plate}.`;
       if (client.site) {
         const { token } = await ask({ op: "share", id: r.id });
         msg += ` ${client.site}/trip/${token}`;
@@ -623,389 +953,422 @@ export default function Mobile({
       } else Share.share({ message: msg });
     });
   }
+  /** What is going on, and one line about it */
+  function status(r: Ride): [string, string] {
+    const what = r.parcel ? "parcel" : "ride";
+    const left = Math.max(0, r.expires - tick) + " s left";
+    const away =
+      r.away &&
+      `${r.away.km} km ${isDriver ? "to pickup" : "away"} · about ${r.away.min} min`;
+    switch (r.status) {
+      case "confirming":
+        return isDriver
+          ? ["Awaiting reply", `They are checking the fare · ${left}`]
+          : ["Confirm your fare", `It stays the same · ${left}`];
+      case "accepted":
+        return isDriver
+          ? ["Head to pickup", away || ""]
+          : ["Rider on the way", away || "Waiting for their location"];
+      case "arrived":
+        return isDriver
+          ? ["Ask for the PIN", `It is on the customer’s phone.`]
+          : [
+              "Your rider is here",
+              r.parcel
+                ? "Give them the parcel and the PIN."
+                : "Tell them the PIN to start.",
+            ];
+      case "started":
+        return [
+          r.parcel ? "Parcel on the way" : "On the way",
+          r.fare.unit === "km" || !r.fare.unit
+            ? "Arriving about " + clock(r.updated + r.fare.route.seconds)
+            : billing(r.fare) + " · Fixed fare",
+        ];
+      default:
+        return isDriver
+          ? [
+              `New ${what} request`,
+              `${Math.max(0.1, apart(me!.pos, r.from)).toFixed(1)} km away · ${left}`,
+            ]
+          : [
+              "Finding your rider",
+              "Within " +
+                (r.radius < 1 ? r.radius * 1000 + " m" : r.radius + " km") +
+                (r.invited
+                  ? ` · ${r.invited} ${r.invited === 1 ? "rider" : "riders"} asked`
+                  : ""),
+            ];
+    }
+  }
   function onTrip(r: Ride) {
     const offer = ["searching", "offered"].includes(r.status),
       confirming = r.status === "confirming",
-      arrived = r.status === "arrived",
-      started = r.status === "started";
-    const heading = confirming
-      ? isDriver
-        ? "Awaiting confirmation"
-        : "Confirm your fare"
-      : offer
-        ? isDriver
-          ? "New ride request"
-          : "Finding your rider"
-        : started
-          ? "On the way"
-          : arrived
-            ? isDriver
-              ? "Verify trip PIN"
-              : "Your rider is here"
-            : isDriver
-              ? "Head to pickup"
-              : "Rider on the way";
+      started = r.status === "started",
+      met = !offer && !confirming;
+    const [title, sub] = status(r);
+    const whole = apart(r.from, r.to);
+    // shortcut: straight distances, so on a trip with stops the vehicle on the line can wait or step back
+    const progress =
+      offer && !isDriver
+        ? undefined
+        : !started
+          ? 0
+          : r.position && whole > 0.3
+            ? Math.min(1, Math.max(0.05, 1 - apart(r.position, r.to) / whole))
+            : 0.5;
+    const other = isDriver ? r.passenger : r.driver?.name || "Rider";
     return (
-      <View style={s.section}>
-        <Row style={s.spread}>
-          <T n={21} b={800}>
-            {heading}
-          </T>
-          {offer || confirming ? (
-            <View style={s.pill}>
-              <T b={800}>{Math.max(0, r.expires - tick)}s</T>
-            </View>
-          ) : (
-            <Row g={8}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Share trip"
-                onPress={() => share(r)}
-                style={s.tile}
-              >
-                <Share2 size={18} color={ink} />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Safety and support"
-                onPress={() => report(r)}
-                style={s.tile}
-              >
-                <ShieldCheck size={20} color={ink} />
-              </Pressable>
-            </Row>
-          )}
-        </Row>
-        {r.away && (
-          <T b={700}>
-            {r.away.km} km {isDriver ? "to pickup" : "away"} · about{" "}
-            {r.away.min} min
-          </T>
-        )}
-        <Row style={s.spread}>
-          <View style={s.fill}>{rows(r.from, r.to)}</View>
-          <View style={{ alignItems: "flex-end" }}>
-            <T n={24} b={800}>
+      <View style={[s.section, { gap: 16 }]}>
+        <Row style={{ alignItems: "flex-start" }} g={14}>
+          <View style={[s.fill, { gap: 3 }]}>
+            <T n={compact ? 20 : 25} b={800}>
+              {title}
+            </T>
+            {!!sub && <T c={muted}>{sub}</T>}
+          </View>
+          <View style={{ alignItems: "flex-end", gap: 3 }}>
+            <T n={compact ? 20 : 25} b={800}>
               ₹{r.fare.amount}
             </T>
-            <T n={12} c={muted}>
+            <T n={13} c={muted}>
               {km(r.fare)} · {mins(r.fare)}
             </T>
           </View>
         </Row>
-        {offer && isDriver && (
-          <View
-            style={{
-              height: 5,
-              borderRadius: 8,
-              backgroundColor: border,
-              overflow: "hidden",
+        {isDriver && r.status === "arrived" && (
+          <Otp
+            light
+            n={4}
+            label="Passenger PIN"
+            value={text}
+            on={(v) => {
+              input(v);
+              err("");
             }}
-          >
-            <View
-              style={{
-                backgroundColor: tick + 5 >= r.expires ? red : green,
-                height: 5,
-                width: (Math.max(0, Math.min(20, r.expires - tick)) * 5 +
-                  "%") as any,
-              }}
-            />
-          </View>
+            wrong={/PIN/.test(error)}
+          />
         )}
-        <T c={muted} n={12}>
-          {r.fare.zone} · {billing(r.fare)} · Fixed fare
-        </T>
-        {confirming && (
-          <>
-            <View style={[s.card, s.picked]}>
-              <T b={800}>
-                {isDriver
-                  ? "Wait for the customer to confirm"
-                  : r.driver?.name + " accepted · ₹" + r.fare.amount}
-              </T>
-              {!isDriver && <Stars of={r.driver?.rating} />}
-              <T n={13} c={muted}>
-                The zone fare stays fixed. Payment is due after the ride.
-              </T>
-            </View>
-            {!isDriver && (
-              <Btn
-                title={"Confirm ₹" + r.fare.amount}
-                disabled={tick >= r.expires}
-                arrow
-                on={() => act("confirm", { amount: r.fare.amount })}
-              />
-            )}
-          </>
-        )}
-        {!offer && !confirming && (
-          <>
-            <View style={s.line} />
-            <Row>
-              <View style={s.tile}>
-                {demo ? (
-                  <Avatar id={isDriver ? r.customer : r.rider} />
-                ) : (
-                  <UserRound color={ink} size={21} />
+        {(isDriver || !offer) && (
+          <Row g={compact ? 8 : 12}>
+            <Avatar name={other} size={compact ? 36 : 46} />
+            <View style={[s.fill, { gap: 4 }]}>
+              <Row g={6}>
+                <T n={17} b={800} lines={1} style={{ flexShrink: 1 }}>
+                  {other}
+                </T>
+                {!isDriver && met && !compact && !!r.driver?.rating.count && (
+                  <>
+                    <Star size={13} color={saffron} />
+                    <T n={13} b={700}>
+                      {r.driver.rating.stars.toFixed(1)}
+                    </T>
+                  </>
                 )}
-              </View>
-              <View style={s.fill}>
-                <T n={16} b={800}>
-                  {isDriver ? r.passenger : r.driver?.name}
-                </T>
-                <T c={muted} n={12}>
-                  {isDriver ? "Passenger" : r.driver?.plate}
-                </T>
-                {!isDriver && <Stars of={r.driver?.rating} />}
-              </View>
-              {(
+              </Row>
+              {!isDriver && met && r.driver ? (
+                <Plate text={r.driver.plate} />
+              ) : (
+                <Stars of={isDriver ? r.passengerRating : r.driver?.rating} />
+              )}
+            </View>
+            {met &&
+              (
                 [
                   ["Message", MessageCircle, "sms:"],
                   ["Call", Phone, "tel:"],
                 ] as const
-              ).map(([label, Icon, how]) => (
-                <Pressable
+              ).map(([label, icon, how]) => (
+                <Round
                   key={label}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  style={s.tile}
-                  onPress={() =>
+                  label={label}
+                  icon={icon}
+                  on={() =>
                     phone(isDriver ? r.passengerPhone : r.driverPhone, how)
                   }
-                >
-                  <Icon size={18} color={ink} />
-                </Pressable>
+                />
               ))}
-            </Row>
-          </>
-        )}
-        {!isDriver && r.pin && (
-          <Row
-            style={{
-              backgroundColor: saffron,
-              padding: 13,
-              borderRadius: 17,
-            }}
-          >
-            <View style={s.fill}>
-              <T b={800} c="white">
-                Trip PIN
-              </T>
-              <T n={13} b={700} c="white">
-                Share only at pickup
-              </T>
-            </View>
-            <T b={800} n={25} c="white" style={{ letterSpacing: 5 }}>
-              {r.pin}
-            </T>
           </Row>
         )}
-        {!isDriver && !confirming && (
-          <T c={muted} n={13}>
-            {offer
-              ? "Searching within " +
-                (r.radius < 1 ? r.radius * 1000 + " m" : r.radius + " km") +
-                (r.invited
-                  ? " · " + r.invited + " invited"
-                  : " · expanding to 5 km")
-              : "Pay in cash or online after the ride."}
-          </T>
-        )}
-        {isDriver && arrived && (
-          <Field
-            placeholder="Enter passenger’s 4-digit PIN"
-            value={text}
-            onChangeText={input}
-            keyboardType="number-pad"
-            maxLength={4}
-          />
-        )}
-        {isDriver && !confirming && !offer && !arrived && (
-          <Btn
-            soft
-            small
-            title={
-              started ? "Directions to destination" : "Directions to pickup"
-            }
-            on={() => maps(started ? r.to : r.from)}
-          />
-        )}
-        {isDriver && !confirming && (
-          <Btn
-            title={
-              offer
-                ? "Accept ride"
-                : started
-                  ? "Complete ride"
-                  : arrived
-                    ? "Start ride"
-                    : "I’ve arrived"
-            }
-            arrow
-            disabled={offer && tick >= r.expires}
-            on={() =>
-              arrived && text.length !== 4
-                ? err("Ask your passenger for the 4-digit PIN")
-                : started && !demo
-                  ? open("finish")
-                  : act(
-                      offer
-                        ? "accept"
-                        : started
-                          ? "finish"
-                          : arrived
-                            ? "start"
-                            : "arrive",
-                      { pin: text },
-                    )
-            }
-          />
-        )}
-        {!started && (
-          <Btn
-            title={offer && isDriver ? "Reject" : "Cancel ride"}
-            disabled={offer && isDriver && tick >= r.expires}
-            small
-            soft
-            danger
-            on={() =>
-              offer && isDriver
-                ? act("reject")
-                : confirming
-                  ? act("cancel", { reason: "Declined final fare" })
-                  : open("cancel")
-            }
-          />
-        )}
+        <Stub
+          parts={[
+            !isDriver &&
+              !!r.pin && {
+                solid: true,
+                body: (
+                  <Row>
+                    <View style={s.fill}>
+                      <T n={16} b={800} c="white">
+                        Trip PIN
+                      </T>
+                      <T n={13} c="white">
+                        Share only at pickup
+                      </T>
+                    </View>
+                    <View testID="pin">
+                      <T b={800} n={30} c="white" style={{ letterSpacing: 6 }}>
+                        {r.pin}
+                      </T>
+                    </View>
+                  </Row>
+                ),
+              },
+            {
+              body: (
+                <View style={{ gap: 10 }}>
+                  <Road
+                    kind={r.fare.vehicle}
+                    parcel={r.parcel}
+                    stops={r.via.length}
+                    progress={progress}
+                  />
+                  {r.via.length ? (
+                    rows([r.from, ...r.via, r.to])
+                  ) : (
+                    <Ends from={r.from.label} to={r.to.label} />
+                  )}
+                </View>
+              ),
+            },
+            !!r.receiver && {
+              body: (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => phone(r.receiver)}
+                >
+                  <Row>
+                    <Phone size={17} color={ink} />
+                    <T b={700} style={s.fill}>
+                      {isDriver ? "Call the receiver" : "Receiver"}
+                    </T>
+                    <T b={800}>+91 {r.receiver}</T>
+                  </Row>
+                </Pressable>
+              ),
+            },
+          ]}
+        />
       </View>
     );
   }
+  /** The buttons of a trip stay in sight below what scrolls */
+  function tripFoot(r: Ride) {
+    const started = r.status === "started",
+      arrived = r.status === "arrived";
+    const pair = (left: ReactNode, right: ReactNode) => (
+      <Row>
+        <View style={{ flex: 0.8 }}>{left}</View>
+        <View style={{ flex: 1.2 }}>{right}</View>
+      </Row>
+    );
+    const what = r.parcel ? "parcel" : "ride";
+    const quit = (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => open("cancel")}
+        style={[s.center, { minHeight: 44 }]}
+      >
+        <T b={800} c={red}>
+          Cancel {what}
+        </T>
+      </Pressable>
+    );
+    const over = tick >= r.expires;
+    if (["searching", "offered"].includes(r.status))
+      return isDriver
+        ? pair(
+            <Btn
+              title="Reject"
+              soft
+              danger
+              disabled={over}
+              on={() => act("reject")}
+            />,
+            <Btn
+              title={"Accept " + what}
+              disabled={over}
+              on={() => act("accept")}
+            />,
+          )
+        : quit;
+    if (r.status === "confirming")
+      return isDriver
+        ? quit
+        : pair(
+            <Btn
+              title="Cancel"
+              soft
+              danger
+              on={() => act("cancel", { reason: "Declined final fare" })}
+            />,
+            <Btn
+              title={"Confirm ₹" + r.fare.amount}
+              disabled={over}
+              on={() => act("confirm", { amount: r.fare.amount })}
+            />,
+          );
+    if (!isDriver) return started ? null : quit;
+    if (arrived)
+      return (
+        <>
+          <Btn
+            title={r.parcel ? "Parcel collected" : "Start ride"}
+            arrow
+            on={() =>
+              text.length !== 4
+                ? err("Ask your customer for the 4-digit PIN")
+                : act("start", { pin: text })
+            }
+          />
+          {quit}
+        </>
+      );
+    return (
+      <>
+        {pair(
+          <Btn
+            soft
+            title="Directions"
+            on={() => (started ? maps(r.to, r.via) : maps(r.from))}
+          />,
+          <Btn
+            title={
+              !started
+                ? "I’ve arrived"
+                : r.parcel
+                  ? "Delivered"
+                  : "Complete ride"
+            }
+            on={() =>
+              !started ? act("arrive") : demo ? act("finish") : open("finish")
+            }
+          />,
+        )}
+        {!started && quit}
+      </>
+    );
+  }
   function homeRider() {
+    const days = Math.max(0, Math.ceil((me!.until - tick) / 86400));
+    const facts = [
+      ["₹" + earnings, "Today", "money"],
+      ["" + today.length, today.length === 1 ? "Trip" : "Trips", "trips"],
+      ["" + days, days === 1 ? "Day of pass" : "Days of pass", "pass"],
+    ] as const;
     return (
       <View style={s.section}>
-        <Row style={s.spread}>
-          <View style={s.fill}>
-            <T n={23} b={800}>
-              {me!.online ? "You’re online" : "You’re offline"}
+        <Row g={me!.online ? 6 : 14}>
+          {me!.online && <Beat />}
+          <View style={[s.fill, { gap: 2 }]}>
+            <T n={26} b={800}>
+              {me!.online ? "You're online" : "You're offline"}
             </T>
-            <T n={12} c={muted}>
+            <T c={muted}>
               {me!.online
-                ? "Looking for nearby rides"
-                : "Go online to receive requests"}
+                ? "Requests nearby ring here"
+                : paid
+                  ? "Go online to get requests"
+                  : "Start auto-pay to go online"}
             </T>
           </View>
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel="Rider availability"
-            accessibilityState={{ checked: me!.online }}
-            onPress={() => (!paid ? open("pass") : online())}
-            style={{
-              backgroundColor: me!.online ? saffron : border,
-              width: 62,
-              height: 36,
-              borderRadius: 28,
-              padding: 4,
-              alignItems: me!.online ? "flex-end" : "flex-start",
-            }}
-          >
-            <View
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 25,
-                backgroundColor: "white",
-              }}
-            />
-          </Pressable>
         </Row>
         {due && (
           <Item
             icon={Wallet}
-            title={`₹${due.amount} not paid yet`}
-            sub="Got it in cash? Confirm it, so your passenger can ride again."
+            title={`Did you get ₹${due.amount}?`}
+            sub="Answer before your next ride."
             on={showDue}
           />
         )}
-        <View
+        <Row
+          g={0}
           style={{
-            backgroundColor: saffron,
-            borderRadius: 23,
-            overflow: "hidden",
-            padding: 18,
-            gap: 6,
+            backgroundColor: surface,
+            borderRadius: 26,
+            borderWidth: 1.5,
+            borderColor: edge,
           }}
         >
-          <View style={{ position: "absolute", right: 0, bottom: 0 }}>
-            <RoadArt />
-          </View>
-          <Row g={7}>
-            <Wallet color="white" size={16} />
-            <T n={14} b={700} c="white">
-              Today’s earnings
-            </T>
-          </Row>
-          <T n={34} b={800} c="white">
-            ₹{earnings}
-          </T>
-          <T n={13} b={700} c="white">
-            {today.length} {today.length === 1 ? "trip" : "trips"} · 0%
-            commission
-          </T>
-        </View>
-        <Row>
-          {[
-            {
-              icon: Ticket,
-              label: "Rider pass",
-              v: paid
-                ? Math.ceil((me!.until - tick) / 86400) + " days left"
-                : "Activate",
-              p: "pass",
-            },
-          ].map((a) => (
+          {facts.map(([n, l, to], i) => (
             <Pressable
-              key={a.p}
-              onPress={() => open(a.p as Page)}
-              style={[
+              key={to}
+              accessibilityRole="button"
+              accessibilityLabel={`${n} ${l}`}
+              onPress={() => open(to)}
+              style={({ pressed }) => [
                 s.fill,
                 {
-                  padding: 13,
-                  borderRadius: 18,
-                  backgroundColor: "white",
-                  borderWidth: 1,
-                  borderColor: border,
-                  gap: 5,
+                  paddingVertical: 16,
+                  borderRadius: 0,
+                  opacity: pressed ? 0.6 : 1,
                 },
+                i > 0 && { borderLeftWidth: 1.5, borderLeftColor: edge },
               ]}
             >
-              <Row g={6}>
-                <a.icon size={15} color={muted} />
-                <T n={12} c={muted}>
-                  {a.label}
-                </T>
-              </Row>
-              <Row style={s.spread}>
-                <T n={15} b={800}>
-                  {a.v}
-                </T>
-                <ChevronRight size={15} color={ink} />
-              </Row>
+              <T
+                n={24}
+                b={800}
+                c={to === "pass" && !paid ? red : ink}
+                lines={1}
+                style={{ textAlign: "center" }}
+              >
+                {n}
+              </T>
+              <T n={12} c={muted} lines={1} style={{ textAlign: "center" }}>
+                {l}
+              </T>
             </Pressable>
           ))}
         </Row>
       </View>
     );
   }
+  /** Before a route is chosen: "Where to?" and the places they went to */
+  const starting =
+    !trip && !rider && !quote && !quoting && !due && b.settings.bookings;
+  const elsewhere = recent.filter((p) => p.label !== pick?.label);
+  const again = elsewhere.map((p) => {
+    const name = brief(p.label);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={p.label}
+        style={({ pressed }) => [styles.again, pressed && { opacity: 0.55 }]}
+        onPress={() =>
+          run(async () => {
+            await calculate([pick, ...via, p]);
+            end(p);
+          })
+        }
+      >
+        <View style={s.icon}>
+          <History size={19} color={ink} />
+        </View>
+        <View style={s.fill}>
+          <T b={700} n={16} lines={1}>
+            {name}
+          </T>
+          {p.label.length > name.length && (
+            <T n={13} c={muted} lines={1}>
+              {p.label.slice(name.length).replace(/^,\s*/, "")}
+            </T>
+          )}
+        </View>
+      </Pressable>
+    );
+  });
+  const readyToBook =
+    !trip && !rider && !due && !quoting && b.settings.bookings && quote && fare;
   function homeCustomer() {
     if (due)
       return (
         <View style={s.section}>
-          <T n={22} b={800}>
-            Previous payment due
+          <T n={25} b={800}>
+            ₹{due.amount} payment due
           </T>
           <T c={muted}>
-            Pay ₹{due.amount} to request your next ride. Paid in cash? Your
-            rider confirms it. If they forget, report a problem on the ride.
+            Pay your rider in cash or by UPI. You can book again once they
+            confirm it. If they don’t, report a problem in the ride.
           </T>
           <Btn title="View ride" arrow on={showDue} />
         </View>
@@ -1013,186 +1376,224 @@ export default function Mobile({
     if (!b!.settings.bookings)
       return (
         <View style={s.section}>
-          <T n={22} b={800}>
+          <T n={25} b={800}>
             Bookings are paused
           </T>
           <Btn title="Refresh" soft on={sync} />
         </View>
       );
+    const chosen = fare && quote && !quoting;
     return (
-      <View style={s.section}>
-        {fare && quote ? (
+      <View
+        style={[
+          s.section,
+          { gap: compact ? 9 : 13 },
+          compact && { paddingTop: 12 },
+        ]}
+      >
+        {quoting ? (
           <>
+            <Shimmer h={compact ? 40 : 46} r={23} />
+            <Row>
+              {[0, 1, 2].map((i) => (
+                <View key={i} style={s.fill}>
+                  <Shimmer h={compact ? 122 : 168} r={24} />
+                </View>
+              ))}
+            </Row>
+            <Shimmer h={38} w="62%" r={12} />
+          </>
+        ) : chosen ? (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit route"
+              onPress={() => route()}
+              style={({ pressed }) => [
+                styles.strip,
+                { minHeight: compact ? 40 : 46, opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <StopDot pickup />
+              <T b={700} lines={1} style={{ flexShrink: 1 }}>
+                {brief(quote.from.label)}
+              </T>
+              {quote.via.length ? (
+                <T n={12} b={700} c={muted} style={{ flexShrink: 0 }}>
+                  {quote.via.length} stop{quote.via.length > 1 && "s"}
+                </T>
+              ) : (
+                <View style={styles.between} />
+              )}
+              <StopDot pickup={false} />
+              <T b={700} lines={1} style={{ flexShrink: 1 }}>
+                {brief(quote.to.label)}
+              </T>
+              <T n={13} b={800} c={primary}>
+                Edit
+              </T>
+            </Pressable>
+            <Tiles
+              options={quote.options}
+              kind={kind}
+              on={select}
+              parcel={parcel}
+              low={compact}
+            />
             <Row style={s.spread}>
               <View style={s.fill}>
-                <T n={22} b={800}>
-                  Choose a ride
+                <T b={800}>
+                  {km(fare)} · {mins(fare)}
                 </T>
-                <T n={12} c={muted} lines={1}>
-                  {fare.zone} · Fixed fares
+                <T n={13} c={muted}>
+                  Cash or UPI
                 </T>
               </View>
-              <Pressable onPress={() => route()}>
-                <Row g={5} style={s.pill}>
-                  <T b={700} n={12}>
-                    {km(fare)} · {mins(fare)}
-                  </T>
-                  <SlidersHorizontal size={14} color={ink} />
-                </Row>
-              </Pressable>
-            </Row>
-            <View style={{ gap: 6 }}>
-              {quote.options.map((f) => {
-                const yes = f.vehicle === kind;
-                return (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: yes }}
-                    key={f.vehicle}
-                    onPress={() => select(f.vehicle)}
-                    style={{
-                      paddingVertical: 9,
-                      paddingHorizontal: 11,
-                      borderRadius: 19,
-                      backgroundColor: "white",
-                      borderWidth: 2,
-                      borderColor: yes ? saffron : border,
-                    }}
-                  >
-                    <Row g={9}>
-                      <Vehicle kind={f.vehicle} w={65} />
-                      <View style={s.fill}>
-                        <Row g={6}>
-                          <T b={800} n={16}>
-                            {f.vehicle}
-                          </T>
-                          {yes && (
-                            <View
-                              style={{
-                                backgroundColor: saffron,
-                                borderRadius: 15,
-                                padding: 2,
-                              }}
-                            >
-                              <Check color="white" size={13} />
-                            </View>
-                          )}
-                        </Row>
-                        <T n={12} c={muted}>
-                          {f.eta} min away ·{" "}
-                          {f.vehicle === "Bike"
-                            ? 1
-                            : f.vehicle === "Auto"
-                              ? 3
-                              : 4}{" "}
-                          seat{f.vehicle !== "Bike" ? "s" : ""}
-                        </T>
-                      </View>
-                      <T b={800} n={19}>
-                        ₹{f.amount}
-                      </T>
-                    </Row>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <Row style={s.spread}>
-              <Row g={7}>
-                <Banknote color={green} size={19} />
-                <T n={13} b={700}>
-                  Cash or online · after ride
-                </T>
-              </Row>
               <Pressable
-                accessibilityLabel="Change fare type"
-                onPress={pricing}
-                style={s.pill}
+                accessibilityLabel={
+                  parcel ? "Receiver’s phone" : "Change fare type"
+                }
+                accessibilityRole="button"
+                onPress={() => {
+                  if (!parcel) return pricing();
+                  open("receiver");
+                  input(receiver);
+                }}
+                style={({ pressed }) => [
+                  s.pill,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
               >
-                <Row g={4}>
-                  <T n={12} b={700}>
-                    {billing(fare)}
+                <Row g={6}>
+                  {parcel && <Phone size={15} color={ink} />}
+                  <T n={13} b={700}>
+                    {parcel ? receiver || "Receiver’s phone" : billing(fare)}
                   </T>
-                  <ChevronDown size={15} color={ink} />
+                  {!parcel && <ChevronDown size={14} color={ink} />}
                 </Row>
               </Pressable>
             </Row>
-            <Btn
-              arrow
-              title={tick >= quote.expires ? "Refresh fare" : "Book " + kind}
-              on={() =>
-                tick >= quote.expires ? run(() => calculate()) : run(book)
-              }
-            />
           </>
         ) : (
           <>
-            <T n={25} b={800}>
-              Where to?
-            </T>
-            <Item
-              icon={LocateFixed}
-              title={pick?.label || "Choose pickup"}
-              sub="Pickup"
-              on={() => route("from")}
-            />
-            <Item
-              icon={MapPin}
-              title={drop?.label || "Choose destination"}
-              sub="Drop-off"
-              on={() => route()}
-            />
-            <Btn
-              arrow
-              title="See rides"
-              on={() =>
-                pick && drop
-                  ? run(() => calculate())
-                  : route(pick ? "to" : "from")
-              }
-            />
+            <Services parcel={parcel} on={send} low={compact} />
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => route(pick ? undefined : 0)}
+              style={({ pressed }) => [
+                styles.where,
+                pressed && { transform: [{ scale: 0.98 }] },
+              ]}
+            >
+              <StopDot pickup={false} />
+              <T b={800} n={compact ? 18 : 20} lines={1} style={s.fill}>
+                {drop
+                  ? brief(drop.label)
+                  : parcel
+                    ? "Send it where?"
+                    : "Where to?"}
+              </T>
+              <View style={styles.go}>
+                <ArrowRight color="white" size={22} />
+              </View>
+            </Pressable>
+            {pick && drop && (
+              <Btn
+                arrow
+                title={parcel ? "See prices" : "See rides"}
+                on={() => run(() => calculate())}
+              />
+            )}
           </>
         )}
       </View>
+    );
+  }
+  function foot() {
+    if (trip) return tripFoot(trip);
+    if (rider)
+      return (
+        <Btn
+          title={
+            me!.online ? "Go offline" : paid ? "Go online" : "Get a rider pass"
+          }
+          soft={me!.online}
+          arrow={!me!.online}
+          on={() => (!paid && !me!.online ? open("pass") : online())}
+        />
+      );
+    if (!readyToBook) return null;
+    const old = tick >= quote!.expires;
+    return (
+      <Btn
+        arrow
+        title={
+          old ? "Refresh fare" : parcel ? "Send by " + kind : "Book " + kind
+        }
+        on={() => run(old ? () => calculate() : book)}
+      />
     );
   }
 
   const tx = b.payments.find((p) => p.ride === selected),
     pass = b.payments.find(
       (p) =>
-        !p.ride && !p.paid && p.state === "pending" && b.now - p.created < 1800,
+        p.sub === p.id && p.state === "pending" && b.now - p.created < 1800,
     );
-  function pay(id?: string) {
+  function subscribe() {
     run(async () => {
-      let p = await ask({ op: id ? "fare" : "pass", id });
-      if (demo) {
-        await ask({ op: "simulate", id: p.id });
-      } else await Linking.openURL(p.url);
+      const p = await ask({ op: "pass" });
+      if (demo) await ask({ op: "simulate", id: p.id });
+      else await Linking.openURL(`${client.site}/pay/${p.id}`);
     });
+  }
+  function payUpi(p: Payment) {
+    if (demo) return err("UPI apps are off in the demo.");
+    Linking.openURL(upiLink(p.upi!, p.payee!, p.amount)).catch(() =>
+      err("No UPI app opened. Scan the QR code or pay in cash."),
+    );
   }
   function verify(id: string) {
     run(async () => {
       const v = await ask({ op: "verify", id });
-      if (!v.paid) err("Payment pending. Check again after checkout.");
+      if (!v.paid)
+        err("The payment has not arrived yet. Check again in a minute.");
     });
   }
+  // A running auto-pay keeps the price it was approved for
+  const start =
+    b.payments.find((p) => p.id === me.autopay) ||
+    pass ||
+    ({ amount: b.price, days: b.days } as Payment);
+  const terms = { amount: start.amount, days: start.days };
+  const stars =
+    (receipt?.customer === me.id ? receipt?.rating : receipt?.guest) || 0;
+  const owed = tx && ["pending", "unpaid"].includes(tx.state);
+  check.current = () => {
+    if (pass && !demo) ask({ op: "verify", id: pass.id }).then(sync, () => {});
+  };
   const titles = {
     home: "",
     trips: "Your trips",
-    account: "Account",
+    account: "Profile",
     pass: "Rider pass",
     pricing: "Fare type",
-    route: "Plan a ride",
-    receipt: "Ride details",
+    route: parcel ? "Parcel" : "Plan a ride",
+    receipt: receipt?.parcel ? "Parcel details" : "Ride details",
     report: "Trip support",
-    finish: "End this ride?",
-    cancel: "Cancel ride?",
+    finish: trip?.parcel ? "Parcel delivered?" : "End this ride?",
+    cancel: trip?.parcel ? "Cancel parcel?" : "Cancel ride?",
     mode: "Choose mode",
-    money: "Transactions",
+    money: "Payments",
     inbox: "Notifications",
     name: "Your name",
     apply: "Become a rider",
-    logout: "Sign out",
-    delete: "Delete account",
+    upi: "Your UPI ID",
+    alerts: "Never miss a ride",
+    receiver: "Receiver’s phone",
+    logout: leaving ? "Ride safe, " + me.name.split(" ")[0] : "Sign out?",
+    delete: "Delete account?",
+    sure: question.title,
   };
   async function signOut() {
     let ready = false;
@@ -1205,29 +1606,31 @@ export default function Mobile({
     await away();
     client.logout?.();
   }
-  function pages() {
+  const reasons = isDriver
+    ? [
+        "Passenger not at the pickup",
+        "Passenger asked me to cancel",
+        "Problem with my vehicle",
+      ]
+    : [
+        "Waiting too long",
+        "My plans changed",
+        "Wrong pickup or destination",
+        "Rider asked me to cancel",
+      ];
+  function pages(page: Page) {
     switch (page) {
       case "logout":
         return (
           <>
-            <View style={{ marginHorizontal: -20 }}>
-              <Scene mode={leaving ? "set" : "park"} height={300} />
-            </View>
-            <View style={{ gap: 6, paddingVertical: 14 }}>
-              <T n={30} b={800}>
-                {leaving
-                  ? "Ride safe, " + me!.name.split(" ")[0]
-                  : "Done for today?"}
-              </T>
-              <T n={16} c={muted}>
-                {me!.online
-                  ? "Signing out also takes you offline, so you won’t get ride requests."
-                  : "Sign in again any time. Your trips and payments stay saved."}
-              </T>
-            </View>
+            <T c={muted}>
+              {me!.online
+                ? "This also takes you offline, so you won’t get ride requests."
+                : "Your trips and payments stay saved."}
+            </T>
             {!leaving && (
               <>
-                <Btn title="Sign out" arrow on={signOut} />
+                <Btn title="Sign out" on={signOut} />
                 <Btn title="Stay signed in" soft on={back} />
               </>
             )}
@@ -1236,21 +1639,73 @@ export default function Mobile({
       case "delete":
         return (
           <>
-            <T n={26} b={800}>
-              This can’t be undone
-            </T>
-            <T n={16}>
-              Your name, number and messages are erased now, along with the
-              places of trips you booked.
+            <T n={15} c={muted}>
+              This can’t be undone. Your name, phone, messages and saved trip
+              locations will be deleted.
               {me!.approved &&
-                " You stop being a rider and any days left on your pass end."}
+                " Your rider access and remaining pass days will end."}
             </T>
-            <T n={16}>
-              Trip times, fares and payment references stay without your name,
-              for accounts and tax.
+            <T n={15} c={muted}>
+              We keep trip times, fares and payment references without your name
+              for tax records.
             </T>
-            <Btn title="Delete my account" danger on={() => act("delete")} />
+            <T b={700}>Type DELETE to confirm.</T>
+            <Field
+              accessibilityLabel="Confirm account deletion"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              value={text}
+              onChangeText={input}
+              placeholder="DELETE"
+            />
+            <Btn
+              title="Delete my account"
+              disabled={text.trim() !== "DELETE"}
+              danger
+              on={() => act("delete")}
+            />
             <Btn title="Keep my account" soft on={back} />
+          </>
+        );
+      case "receiver":
+        return (
+          <>
+            <T c={muted}>
+              Your rider can call them at the drop. Leave it empty if you will
+              be there yourself.
+            </T>
+            <Field
+              autoFocus
+              accessibilityLabel="Receiver’s phone"
+              keyboardType="phone-pad"
+              placeholder="10-digit mobile number"
+              maxLength={18}
+              value={text}
+              // Numbers copied from the contacts come with +91 and spaces
+              onChangeText={(v) =>
+                input(v.replace(/\D/g, "").replace(/^(0|91)(?=\d{10})/, ""))
+              }
+            />
+            <Btn
+              title="Save"
+              disabled={!!text && !/^[6-9]\d{9}$/.test(text)}
+              on={() => {
+                reach(text);
+                back();
+              }}
+            />
+          </>
+        );
+      case "sure":
+        return (
+          <>
+            <T c={muted}>{question.body}</T>
+            <Btn
+              title={question.yes}
+              danger={question.op !== "received"}
+              on={() => act(question.op, { id: question.id }, back)}
+            />
+            <Btn title="Go back" soft on={back} />
           </>
         );
       case "mode":
@@ -1259,6 +1714,7 @@ export default function Mobile({
             <Item
               icon={UserRound}
               title="Customer"
+              selected={!rider}
               sub={
                 me!.online ? "Switching will take you offline" : "Find a ride"
               }
@@ -1268,6 +1724,7 @@ export default function Mobile({
               <Item
                 icon={Navigation}
                 title="Rider"
+                selected={rider}
                 sub={me!.vehicle + " · " + me!.plate}
                 on={() => switchTo(true)}
               />
@@ -1279,7 +1736,7 @@ export default function Mobile({
       case "name":
         return (
           <>
-            <T c={muted}>The other person on your trip sees it.</T>
+            <T c={muted}>This is the name your rider sees at pickup.</T>
             <Field
               autoFocus
               accessibilityLabel="Your name"
@@ -1291,8 +1748,8 @@ export default function Mobile({
             />
             <Btn
               title="Save"
-              disabled={!text.trim()}
-              on={() => act("name", { name: text }, back)}
+              disabled={!text.trim() || text.trim() === me!.name}
+              on={() => act("name", { name: text.trim() }, back)}
             />
           </>
         );
@@ -1301,8 +1758,8 @@ export default function Mobile({
           <>
             <T c={muted}>
               {me!.applied
-                ? `Sent on ${date(me!.applied)}. We check your papers and then send you a notification. You can still correct it here.`
-                : "We check your papers before you can go online. You keep the full fare of every ride."}
+                ? `Sent ${date(me!.applied)}. We’ll notify you after review. You can still update your details.`
+                : "Choose your vehicle. We’ll verify your details before you go online."}
             </T>
             <Row>
               {b!.settings.vehicles.map((k) => (
@@ -1316,37 +1773,145 @@ export default function Mobile({
                     s.card,
                     s.fill,
                     s.center,
+                    { paddingHorizontal: 3, paddingVertical: 12, gap: 5 },
                     papers.vehicle === k && s.picked,
                   ]}
                 >
-                  <Vehicle kind={k} w={65} />
-                  <T b={800}>{k}</T>
+                  <Vehicle kind={k} w={compact ? 56 : 70} />
+                  <T b={800} n={16}>
+                    {k}
+                  </T>
                 </Pressable>
               ))}
             </Row>
+            <T b={700}>Vehicle number</T>
             <Field
               accessibilityLabel="Vehicle number"
-              placeholder="Vehicle number, HR 20 AB 1234"
+              placeholder="HR 20 AB 1234"
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={20}
               value={papers.plate}
               onChangeText={(plate) => fill({ ...papers, plate })}
             />
+            <T b={700}>Driving licence number</T>
             <Field
               accessibilityLabel="Driving licence number"
-              placeholder="Driving licence number"
+              placeholder="Enter licence number"
               autoCapitalize="characters"
               autoCorrect={false}
               maxLength={25}
               value={papers.licence}
               onChangeText={(licence) => fill({ ...papers, licence })}
             />
+            <T b={700}>Your UPI ID</T>
+            <Field
+              accessibilityLabel="Your UPI ID"
+              placeholder="name@bank"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              maxLength={100}
+              value={papers.upi}
+              onChangeText={(upi) => fill({ ...papers, upi })}
+            />
+            <T n={13} c={muted}>
+              Customers pay you here directly. The fare never goes through
+              Rydkro.
+            </T>
             <Btn
               title={me!.applied ? "Send again" : "Send application"}
               arrow
-              disabled={!papers.plate.trim() || !papers.licence.trim()}
+              disabled={
+                !papers.plate.trim() ||
+                !papers.licence.trim() ||
+                !papers.upi.trim()
+              }
               on={() => act("apply", papers, back)}
+            />
+          </>
+        );
+      case "alerts":
+        return (
+          <>
+            <T c={muted}>
+              Turn these on so that a new ride reaches you, also when the phone
+              is locked or another app is open.
+            </T>
+            {!needed && <LoadingRows />}
+            {needed?.map((n) => (
+              <Row key={n.id} style={s.card}>
+                <View style={[s.fill, { gap: 4 }]}>
+                  <T b={800}>{n.title}</T>
+                  <T n={13} c={muted}>
+                    {n.why}
+                  </T>
+                </View>
+                {n.ok ? (
+                  <View accessible accessibilityLabel={n.title + " is on"}>
+                    <Check size={24} color={green} />
+                  </View>
+                ) : (
+                  <Btn
+                    title="Turn on"
+                    small
+                    on={() =>
+                      run(async () => {
+                        await (n.id === "alerts" ? register() : n.fix());
+                        setNeeded(await client.needs!());
+                      })
+                    }
+                  />
+                )}
+              </Row>
+            ))}
+            {!me!.online && needed?.[0].ok && paid && (
+              <Btn
+                title="Go online"
+                arrow
+                on={() => {
+                  online();
+                  open("home");
+                }}
+              />
+            )}
+          </>
+        );
+      case "upi":
+        return (
+          <>
+            <T c={muted}>
+              After a ride your phone shows a QR code with the exact fare. The
+              money goes straight to this ID.
+            </T>
+            <Field
+              autoFocus={!me!.upi}
+              accessibilityLabel="Your UPI ID"
+              placeholder="name@bank"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              maxLength={100}
+              value={text}
+              onChangeText={input}
+            />
+            {!!me!.upi && (
+              <View style={[s.card, s.center]}>
+                <Qr
+                  size={190}
+                  text={`upi://pay?pa=${me!.upi}&pn=${encodeURIComponent(me!.name)}&cu=INR`}
+                />
+                <T b={700}>{me!.upi}</T>
+                <T n={13} c={muted} style={{ textAlign: "center" }}>
+                  Scan it with another phone once to check that your own name
+                  shows up.
+                </T>
+              </View>
+            )}
+            <Btn
+              title="Save"
+              disabled={!text.trim() || text.trim().toLowerCase() === me!.upi}
+              on={() => act("upi", { upi: text })}
             />
           </>
         );
@@ -1360,73 +1925,125 @@ export default function Mobile({
                 }
                 on={() =>
                   run(async () => {
-                    const token = me!.alerts ? "" : await client.enable!();
-                    await ask({ op: "push", token });
+                    if (me!.alerts) await ask({ op: "push", token: "" });
+                    else await register();
                   })
                 }
               />
             )}
             {me!.inbox.some((n) => !n.read) && (
-              <Btn title="Mark all as read" small soft on={() => act("read")} />
-            )}
-            {me!.inbox.length === 0 && (
-              <T c={muted}>
-                Ride updates, payments and important notices will appear here.
-              </T>
-            )}
-            {me!.inbox.map((n, i) => (
-              <View key={i} style={[s.card, !n.read && s.picked]}>
-                <T b={800} n={16}>
-                  {n.title}
+              <Pressable
+                accessibilityRole="button"
+                style={{ alignSelf: "flex-end", paddingVertical: 12 }}
+                onPress={() => act("read")}
+              >
+                <T b={800} c={accent}>
+                  Mark all as read
                 </T>
-                <T>{n.body}</T>
-                <T n={12} c={muted}>
-                  {date(n.at)} · {clock(n.at)} IST
-                </T>
-              </View>
-            ))}
+              </Pressable>
+            )}
+            {!me!.inbox.length && (
+              <Empty
+                icon={Bell}
+                title="You're all caught up"
+                hint="Trip updates and payment alerts will appear here."
+              />
+            )}
+            {me!.inbox.map((n, i) => {
+              const linked = b!.rides.find((r) => r.id === n.ride);
+              return (
+                <Pressable
+                  key={n.at + "-" + i}
+                  disabled={!linked}
+                  accessibilityRole={linked ? "button" : undefined}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+                  onPress={() => {
+                    if (!linked) return;
+                    if (active(linked)) return open("home");
+                    show(linked.id);
+                    open("receipt");
+                  }}
+                >
+                  <Row
+                    g={14}
+                    style={{ ...s.listRow, alignItems: "flex-start" }}
+                  >
+                    <View
+                      style={[s.icon, !n.read && { backgroundColor: primary }]}
+                    >
+                      <Bell size={21} color={n.read ? ink : "white"} />
+                    </View>
+                    <View style={[s.fill, { gap: 3 }]}>
+                      <T b={n.read ? 700 : 800} n={16}>
+                        {n.title}
+                      </T>
+                      <T c={muted} style={{ lineHeight: 20 }}>
+                        {n.body}
+                      </T>
+                      <T n={12} c={muted}>
+                        {day(n.at)} · {clock(n.at)}
+                      </T>
+                    </View>
+                    {linked && (
+                      <View style={{ paddingTop: 14 }}>
+                        <ChevronRight color={muted} size={16} />
+                      </View>
+                    )}
+                  </Row>
+                </Pressable>
+              );
+            })}
           </>
         );
       case "account":
         return (
           <>
-            <Row>
-              {demo ? <Avatar id={me!.id} size={48} /> : <Mark size={48} />}
-              <View style={s.fill}>
-                <T n={20} b={800}>
+            <Row g={14} style={{ paddingBottom: 16 }}>
+              <Avatar name={me!.name} size={62} />
+              <View style={[s.fill, { gap: 2 }]}>
+                <T n={21} b={800} lines={2}>
                   {me!.name}
                 </T>
                 <T c={muted}>{demo ? "Demo account" : "+91 " + me!.phone}</T>
-                <Stars of={me!.rating} />
+                <Stars of={me!.approved ? me!.rating : me!.guestRating} />
               </View>
               {!me!.approved && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Change name"
                   style={s.pill}
+                  hitSlop={6}
                   onPress={() => {
                     open("name");
                     input(me!.name);
                   }}
                 >
-                  <T n={12} b={700}>
+                  <T n={13} b={800}>
                     Edit
                   </T>
                 </Pressable>
               )}
             </Row>
+            <Item icon={History} title="Your trips" on={() => open("trips")} />
+            <Item icon={Wallet} title="Payments" on={() => open("money")} />
             <Item
               icon={Bell}
               title="Notifications"
-              sub={me!.inbox.filter((n) => !n.read).length + " unread"}
+              sub={
+                me!.inbox.some((n) => !n.read)
+                  ? me!.inbox.filter((n) => !n.read).length + " unread"
+                  : undefined
+              }
               on={() => open("inbox")}
             />
-            <Item
-              icon={ArrowUpDown}
-              title="Switch mode"
-              sub={rider ? "Rider" : "Customer"}
-              on={() => open("mode")}
-            />
+            {me!.approved && (
+              <Item
+                icon={ArrowUpDown}
+                title="Switch mode"
+                sub={rider ? "Rider" : "Customer"}
+                on={() => open("mode")}
+              />
+            )}
             {join}
             {me!.approved && (
               <>
@@ -1434,52 +2051,64 @@ export default function Mobile({
                   icon={Ticket}
                   title="Rider pass"
                   sub={
-                    paid
-                      ? "Active until " +
-                        date(me!.until) +
-                        " · " +
-                        clock(me!.until) +
-                        " IST"
-                      : "Inactive"
+                    (me!.autopay ? "Auto-pay on · " : "") +
+                    (paid
+                      ? "Until " + day(me!.until) + " · " + clock(me!.until)
+                      : "Inactive")
                   }
                   on={() => open("pass")}
                 />
+                {client.needs && (
+                  <Item
+                    icon={Phone}
+                    title="Never miss a ride"
+                    sub="Location, notifications, battery and closed app"
+                    on={() => open("alerts")}
+                  />
+                )}
+                <Item
+                  icon={Wallet}
+                  title="Your UPI ID"
+                  sub={me!.upi || "Add it so customers can pay you by UPI"}
+                  on={upi}
+                />
               </>
             )}
-            <Item
-              icon={Wallet}
-              title="Transactions"
-              sub="Fares, passes and settlements"
-              on={() => open("money")}
-            />
-            <Item icon={RefreshCw} title="Refresh account" on={sync} />
-            {client.support && (
+            <View style={s.line} />
+            {!!helpful && (
               <Item
                 icon={MessageCircle}
-                title="Help"
-                sub={client.support}
-                on={() =>
-                  Linking.openURL("mailto:" + client.support).catch(() =>
-                    err("Write to " + client.support),
-                  )
-                }
+                title={b!.settings.help ? "Help on WhatsApp" : "Help"}
+                sub={b!.settings.help ? "+91 " + helpful : helpful}
+                on={help}
               />
             )}
-            {client.site && (
-              <Item
-                icon={ShieldCheck}
-                title="Privacy policy"
-                on={() => Linking.openURL(client.site + "/privacy")}
-              />
-            )}
+            {client.site &&
+              (
+                [
+                  ["Terms and refunds", "/terms"],
+                  ["Privacy policy", "/privacy"],
+                  ["Contact us", "/contact"],
+                ] as const
+              ).map(([title, page]) => (
+                <Item
+                  key={page}
+                  icon={ShieldCheck}
+                  title={title}
+                  on={() => Linking.openURL(client.site + page)}
+                />
+              ))}
             {client.logout && (
               <>
                 <Item
                   icon={Trash}
+                  danger
                   title="Delete account"
                   on={() => open("delete")}
                 />
-                <Btn title="Sign out" on={() => open("logout")} />
+                <View style={{ marginTop: 15 }}>
+                  <Btn title="Sign out" soft on={() => open("logout")} />
+                </View>
               </>
             )}
           </>
@@ -1487,57 +2116,111 @@ export default function Mobile({
       case "pass":
         return (
           <>
-            <View style={[s.card, { backgroundColor: saffron }]}>
-              <Ticket color="white" size={27} />
-              <T n={23} b={800} c="white">
-                {paid
-                  ? me!.trial_end > b!.now
-                    ? "Free trial"
-                    : "Active pass"
-                  : "Pass required"}
-              </T>
-              <T b={700} c="white">
-                {paid
-                  ? "Valid until " +
-                    date(me!.until) +
-                    " · " +
-                    clock(me!.until) +
-                    " IST"
-                  : "Activate your pass to go online."}
-              </T>
-            </View>
-            <T n={24} b={800}>
-              ₹{pass?.amount ?? b!.price} for {pass?.days ?? b!.days} days
-            </T>
-            <T c={muted}>
-              Keep the full ride fare. Your pass is prepaid and doesn’t
-              auto-renew. Renewing adds time to your balance.
-            </T>
-            <Btn
-              title={
-                (demo ? "Simulate " : "") + (paid ? "renewal" : "activation")
-              }
-              on={() => pay()}
-              arrow
+            <Stub
+              parts={[
+                {
+                  solid: true,
+                  body: (
+                    <Row>
+                      <View style={[s.fill, { gap: 4 }]}>
+                        <T n={26} b={800} c="white">
+                          {paid
+                            ? me!.trial_end > tick
+                              ? "Free trial"
+                              : "Active pass"
+                            : "Pass required"}
+                        </T>
+                        <T b={700} c="white">
+                          {paid
+                            ? `Until ${day(me!.until)} · ${clock(me!.until)}`
+                            : "Start auto-pay to go online."}
+                        </T>
+                      </View>
+                      <Ticket color="white" size={42} />
+                    </Row>
+                  ),
+                },
+                {
+                  solid: true,
+                  body: (
+                    <Row style={s.spread}>
+                      <T n={22} b={800} c="white">
+                        ₹{terms.amount} every {terms.days} days
+                      </T>
+                      <T b={700} c="white">
+                        {me!.autopay ? "Auto-pay on" : "Auto-pay off"}
+                      </T>
+                    </Row>
+                  ),
+                },
+              ]}
             />
-            {pass && !demo && (
-              <Btn title="Check payment" soft on={() => verify(pass.id)} />
+            {me!.autopay ? (
+              <>
+                <T n={20} b={800}>
+                  Auto-pay is on
+                </T>
+                <T c={muted}>
+                  Your UPI app pays by itself, next time around{" "}
+                  {date(me!.until - 86400)}. It tells you the day before.
+                </T>
+                <Btn
+                  title="Turn off auto-pay"
+                  soft
+                  danger
+                  on={() =>
+                    sure({
+                      title: "Turn off auto-pay?",
+                      body: "Your pass stays until its last day. After that you can’t go online until you start auto-pay again.",
+                      yes: "Turn off",
+                      op: "stop",
+                      id: "",
+                    })
+                  }
+                />
+              </>
+            ) : (
+              <>
+                <T c={muted}>
+                  Approve it once in your UPI app. The first ₹{terms.amount} is
+                  paid right then. After that it’s taken by itself shortly
+                  before your pass ends, until you turn it off.
+                </T>
+                <T c={muted}>
+                  You keep the full fare of every ride.
+                  {paid &&
+                    ` Starting now adds ${terms.days} days to your current pass.`}
+                </T>
+                <Btn
+                  title={
+                    demo
+                      ? "Simulate auto-pay"
+                      : pass
+                        ? "Continue payment"
+                        : "Start auto-pay"
+                  }
+                  on={subscribe}
+                  arrow
+                />
+                {pass && !demo && (
+                  <Btn title="Check payment" soft on={() => verify(pass.id)} />
+                )}
+              </>
             )}
           </>
         );
       case "pricing":
         return (
           <>
-            <T n={16} b={800}>
-              {quote?.options[0]?.zone}
-            </T>
             <T c={muted}>
-              Select one way to pay for this route. You’ll see the total before
-              booking.
+              {quote?.options[0]?.zone} · {fare && km(fare)} ·{" "}
+              {fare && mins(fare)}
             </T>
             {(["km", "hour", "day"] as Unit[]).map((u, i) => (
               <Pressable
                 key={u}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: unit === u }}
                 onPress={() => {
                   setUnit(u);
                   setUnits(1);
@@ -1545,8 +2228,10 @@ export default function Mobile({
                 style={[s.card, unit === u && s.picked]}
               >
                 <Row style={s.spread}>
-                  <T b={800}>{["Distance", "Hourly", "Daily"][i]}</T>
-                  {u === unit && <Check size={18} color={ink} />}
+                  <T b={800} c={ink}>
+                    {["Distance", "Hourly", "Daily"][i]}
+                  </T>
+                  <Radio selected={u === unit} />
                 </Row>
                 <T n={13} c={muted}>
                   {
@@ -1583,7 +2268,7 @@ export default function Mobile({
               title="Show fares"
               on={() =>
                 run(async () => {
-                  await calculate(pick, drop, unit, units);
+                  await calculate(plan, unit, units);
                   back();
                 })
               }
@@ -1597,12 +2282,13 @@ export default function Mobile({
               ₹{trip?.fare.amount} due after the ride
             </T>
             <T>
-              Ending early keeps the agreed fare. Confirm the stop with your
-              passenger, then collect cash or let them pay online.
+              Confirm the stop with your passenger. The agreed fare stays the
+              same if you end early.
             </T>
             <Field
               value={text}
               onChangeText={input}
+              accessibilityLabel="Reason if ending early"
               placeholder="Reason if ending early"
               maxLength={180}
             />
@@ -1619,105 +2305,61 @@ export default function Mobile({
             <Btn soft title="Continue ride" on={back} />
           </>
         );
-      case "route":
-        return (
-          <>
-            <View style={s.card}>
-              {(["from", "to"] as const).map((k) => (
-                <Pressable
-                  key={k}
-                  onPress={() => {
-                    choose(k);
-                    query("");
-                  }}
-                >
-                  <Row style={{ paddingVertical: 6 }}>
-                    <View
-                      style={[
-                        s.tiny,
-                        { backgroundColor: k === "from" ? green : orange },
-                      ]}
-                    />
-                    <T
-                      b={800}
-                      style={s.fill}
-                      lines={1}
-                      c={focus === k ? ink : muted}
-                    >
-                      {(k === "from" ? pick : drop)?.label ||
-                        (k === "from" ? "Pickup" : "Destination")}
-                    </T>
-                    <T n={12} c={muted}>
-                      {k === "from" ? "Pickup" : "Drop"}
-                    </T>
-                  </Row>
-                </Pressable>
-              ))}
-            </View>
-            <Btn
-              title="See rides"
-              arrow
-              on={() =>
-                run(async () => {
-                  await calculate();
-                  back();
-                })
-              }
-            />
-            <Field
-              placeholder={
-                focus === "from" ? "Search pickup" : "Search destination"
-              }
-              value={q}
-              onChangeText={query}
-            />
-            {focus === "from" && (
-              <Item
-                title="Use current location"
-                icon={LocateFixed}
-                on={locate}
-              />
-            )}
-            {(demo || q.trim() ? results : recent).map((p, i) => (
-              <Item
-                key={i}
-                title={p.label}
-                icon={q.trim() ? MapPin : History}
-                sub={p.address}
-                on={() => {
-                  if (focus === "from") {
-                    origin(p);
-                    choose("to");
-                  } else end(p);
-                  query("");
-                  err("");
-                }}
-              />
-            ))}
-            {!demo && (
-              <T n={12} c={muted}>
-                Google Maps
-              </T>
-            )}
-          </>
-        );
       case "trips":
         return (
           <>
-            {b!.rides.length === 0 && (
-              <T c={muted}>Completed and cancelled trips will appear here.</T>
+            {!b!.rides.length && (
+              <Empty
+                icon={History}
+                title="No trips yet"
+                hint="Completed and cancelled trips will appear here."
+              />
             )}
             {b!.rides.map((r) => (
-              <Item
+              <Pressable
                 key={r.id}
-                icon={Route}
-                title={r.to.label + " · ₹" + r.fare.amount}
-                sub={date(r.created) + " · " + r.status}
-                on={() => {
+                accessibilityRole="button"
+                onPress={() => {
                   show(r.id);
                   open("receipt");
                 }}
-              />
+                style={({ pressed }) => [
+                  styles.trip,
+                  pressed && { transform: [{ scale: 0.98 }] },
+                ]}
+              >
+                <Row g={12}>
+                  <Vehicle
+                    kind={r.fare.vehicle}
+                    w={compact ? 48 : 60}
+                    parcel={r.parcel}
+                  />
+                  <View style={[s.fill, { gap: 2 }]}>
+                    <T b={800} n={16} lines={1}>
+                      {brief(r.to.label)}
+                    </T>
+                    <T c={muted} n={13} lines={1}>
+                      From {brief(r.from.label)}
+                    </T>
+                    <T c={muted} n={13}>
+                      {day(r.created)} · {clock(r.created)}
+                    </T>
+                  </View>
+                  {r.status === "completed" ? (
+                    <T b={800} n={19}>
+                      ₹{r.fare.amount}
+                    </T>
+                  ) : (
+                    <T n={13} b={700} c={muted}>
+                      {active(r)
+                        ? "Now"
+                        : r.status === "unmatched"
+                          ? "No rider"
+                          : "Cancelled"}
+                    </T>
+                  )}
+                </Row>
+              </Pressable>
             ))}
           </>
         );
@@ -1725,163 +2367,344 @@ export default function Mobile({
         return (
           <>
             {rider && (
-              <Row>
-                {(
-                  [
-                    ["Today", earnings],
-                    ["7 days", earned(7)],
-                    ["30 days", earned(30)],
-                  ] as const
-                ).map(([label, sum]) => (
-                  <View
-                    key={label}
-                    style={[s.card, s.fill, { backgroundColor: saffron }]}
-                  >
-                    <T n={13} b={700} c="white">
-                      {label}
-                    </T>
-                    <T n={20} b={800} c="white" lines={1}>
-                      ₹{sum}
-                    </T>
-                  </View>
-                ))}
-              </Row>
+              <View style={{ marginBottom: 10 }}>
+                <Stub
+                  parts={[
+                    {
+                      solid: true,
+                      body: (
+                        <>
+                          <T b={700} c="white">
+                            Today's earnings
+                          </T>
+                          <T n={42} b={800} c="white">
+                            ₹{earnings}
+                          </T>
+                        </>
+                      ),
+                    },
+                    {
+                      solid: true,
+                      body: (
+                        <Row>
+                          {[7, 30].map((days) => (
+                            <View key={days} style={s.fill}>
+                              <T n={13} c="white">
+                                {days} days
+                              </T>
+                              <T n={22} b={800} c="white">
+                                ₹{earned(days)}
+                              </T>
+                            </View>
+                          ))}
+                        </Row>
+                      ),
+                    },
+                  ]}
+                />
+              </View>
             )}
             {!b!.payments.length && (
-              <T c={muted}>Your first transaction will appear here.</T>
+              <Empty
+                icon={Wallet}
+                title="No payments yet"
+                hint="Your payment history will appear here."
+              />
             )}
-            {b!.payments.map((p) => (
-              <View key={p.id} style={s.card}>
-                <Row style={s.spread}>
-                  <T b={800}>{p.ride ? "Ride fare" : "Rider pass"}</T>
-                  <T n={18} b={800}>
-                    ₹{p.amount}
-                  </T>
-                </Row>
-                <T c={green}>
-                  {p.state} · {date(p.created)}
-                </T>
-                <T n={12} c={muted}>
-                  {p.utr ? "UTR " + p.utr : p.id}
-                </T>
-                {p.ride ? (
-                  <Btn
-                    small
-                    soft
-                    title="View trip"
-                    on={() => {
-                      show(p.ride);
-                      open("receipt");
-                    }}
-                  />
-                ) : (
-                  !p.paid &&
-                  !demo && (
-                    <Btn
-                      small
-                      soft
-                      title="Check payment"
-                      on={() => verify(p.id)}
-                    />
-                  )
-                )}
-              </View>
-            ))}
+            {b!.payments.map((p) => {
+              const expanded = expandedPayment === p.id;
+              return (
+                <View key={p.id} style={s.listRow}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded }}
+                    onPress={() => expandPayment(expanded ? "" : p.id)}
+                  >
+                    <Row g={14}>
+                      <View style={[s.icon]}>
+                        {p.ride ? (
+                          <Banknote size={21} color={ink} />
+                        ) : (
+                          <Ticket size={21} color={ink} />
+                        )}
+                      </View>
+                      <View style={[s.fill, { gap: 3 }]}>
+                        <T b={800} n={16}>
+                          {!p.ride
+                            ? "Rider pass"
+                            : b!.rides.find((r) => r.id === p.ride)?.parcel
+                              ? "Parcel fare"
+                              : "Ride fare"}
+                        </T>
+                        <T c={muted} n={13}>
+                          {day(p.created)} ·{" "}
+                          <T
+                            c={
+                              ["pending", "unpaid", "failed"].includes(p.state)
+                                ? accent
+                                : p.paid
+                                  ? green
+                                  : muted
+                            }
+                            n={13}
+                            b={700}
+                          >
+                            {paymentStatus(p)}
+                          </T>
+                        </T>
+                      </View>
+                      <T n={18} b={800}>
+                        ₹{p.amount}
+                      </T>
+                      <ChevronDown
+                        size={16}
+                        color={muted}
+                        style={{
+                          transform: [{ rotate: expanded ? "180deg" : "0deg" }],
+                        }}
+                      />
+                    </Row>
+                  </Pressable>
+                  {expanded && (
+                    <Rise style={{ gap: 10, paddingTop: 8 }}>
+                      <T n={13} c={muted}>
+                        Reference {p.order || p.id}
+                      </T>
+                      {p.ride ? (
+                        <Btn
+                          small
+                          soft
+                          title="View trip"
+                          on={() => {
+                            show(p.ride);
+                            open("receipt");
+                          }}
+                        />
+                      ) : (
+                        p.state === "pending" &&
+                        !demo && (
+                          <Btn
+                            small
+                            soft
+                            title="Check payment"
+                            on={() => verify(p.id)}
+                          />
+                        )
+                      )}
+                    </Rise>
+                  )}
+                </View>
+              );
+            })}
           </>
         );
       case "receipt":
         return receipt ? (
           <>
-            <View style={s.card}>
-              <Row style={s.spread}>
-                <T b={800} n={20}>
-                  {receipt.status === "completed"
-                    ? "Trip complete"
-                    : receipt.status === "unmatched"
-                      ? "No rider accepted"
+            <View style={{ alignItems: "center", gap: 4, paddingBottom: 4 }}>
+              <Rise pop i={3}>
+                <View
+                  style={[
+                    s.center,
+                    styles.done,
+                    receipt.status !== "completed" && { backgroundColor: ink },
+                  ]}
+                >
+                  {receipt.status === "completed" ? (
+                    <Check size={34} color="white" />
+                  ) : (
+                    <X size={30} color="white" />
+                  )}
+                </View>
+              </Rise>
+              <T b={800} n={24} style={{ textAlign: "center" }}>
+                {receipt.status === "completed"
+                  ? receipt.parcel
+                    ? // Ended early, so it may not have arrived
+                      receipt.reason
+                      ? "Parcel trip ended"
+                      : "Parcel delivered"
+                    : "Trip complete"
+                  : receipt.status === "unmatched"
+                    ? "No rider accepted"
+                    : receipt.parcel
+                      ? "Parcel cancelled"
                       : "Trip cancelled"}
-                </T>
-                <Vehicle kind={receipt.fare.vehicle} />
-              </Row>
-              <T n={12} c={muted}>
+              </T>
+              <T n={13} c={muted}>
                 {date(receipt.created)} · {clock(receipt.created)} · #
                 {receipt.id.slice(-6)}
               </T>
-              {rows(receipt.from, receipt.to)}
-              <View style={s.line} />
-              <Row style={s.spread}>
-                <T>
-                  {billing(receipt.fare)} ·{" "}
-                  {receipt.status === "completed" ? "Agreed fare" : "No charge"}
-                </T>
-                <T n={22} b={800}>
-                  ₹{receipt.status === "completed" ? receipt.fare.amount : 0}
-                </T>
-              </Row>
-              {!!receipt.reason && <T c={muted}>{receipt.reason}</T>}
-              {tx && (
-                <T c={green} b={700}>
-                  {tx.state === "pending"
-                    ? "Awaiting payment"
-                    : tx.state === "cash"
-                      ? "Paid in cash"
-                      : tx.state === "settling"
-                        ? "Cashfree · Paid · bank settlement pending"
-                        : "Cashfree · " + tx.state}
-                  {tx.utr ? " · " + tx.utr : ""}
+              {!!receipt.reason && (
+                <T c={muted} style={{ textAlign: "center" }}>
+                  {receipt.reason}
                 </T>
               )}
             </View>
-            {tx?.state === "pending" && tx.payer === me!.id && (
+            <Stub
+              parts={[
+                {
+                  body: (
+                    <View style={{ gap: 10 }}>
+                      <Road
+                        kind={receipt.fare.vehicle}
+                        parcel={receipt.parcel}
+                        stops={receipt.via.length}
+                        progress={receipt.status === "completed" ? 1 : 0}
+                      />
+                      {receipt.via.length ? (
+                        rows([receipt.from, ...receipt.via, receipt.to])
+                      ) : (
+                        <Ends from={receipt.from.label} to={receipt.to.label} />
+                      )}
+                    </View>
+                  ),
+                },
+                {
+                  body: (
+                    <Row style={s.spread}>
+                      <View style={[s.fill, { gap: 2 }]}>
+                        <T b={800}>
+                          {receipt.status === "completed"
+                            ? "Agreed fare"
+                            : "No charge"}
+                        </T>
+                        <T n={13} c={muted}>
+                          {km(receipt.fare)} · {billing(receipt.fare)}
+                        </T>
+                        {tx && (
+                          <T
+                            n={13}
+                            c={
+                              tx.paid
+                                ? green
+                                : tx.state === "waived"
+                                  ? muted
+                                  : accent
+                            }
+                            b={800}
+                          >
+                            {paymentStatus(tx)}
+                          </T>
+                        )}
+                      </View>
+                      <T n={30} b={800}>
+                        ₹
+                        {receipt.status === "completed"
+                          ? receipt.fare.amount
+                          : 0}
+                      </T>
+                    </Row>
+                  ),
+                },
+              ]}
+            />
+            {owed && tx.payer === me!.id && (
+              <View style={s.card}>
+                <T n={20} b={800}>
+                  Pay ₹{tx.amount} to {tx.payee}
+                </T>
+                <T c={muted}>
+                  Scan the QR code on their phone, or pay in cash.
+                  {tx.state === "unpaid" && " They say it has not arrived yet."}
+                </T>
+                {!!tx.upi && (
+                  <>
+                    <T b={700} selectable>
+                      {tx.upi}
+                    </T>
+                    <Btn title="Open UPI app" on={() => payUpi(tx)} />
+                    <T n={13} c={muted}>
+                      Check the name in your UPI app before you pay.
+                    </T>
+                  </>
+                )}
+              </View>
+            )}
+            {owed && tx.user === me!.id && (
               <>
+                <View style={[s.card, s.center]}>
+                  {me!.upi ? (
+                    <>
+                      <T n={20} b={800}>
+                        Show this to your customer
+                      </T>
+                      <Qr
+                        size={compact ? 200 : 240}
+                        text={upiLink(me!.upi, me!.name, tx.amount)}
+                      />
+                      <T n={24} b={800}>
+                        ₹{tx.amount}
+                      </T>
+                      <T c={muted}>{me!.upi}</T>
+                    </>
+                  ) : (
+                    <>
+                      <T n={20} b={800}>
+                        Collect ₹{tx.amount} in cash
+                      </T>
+                      <Btn title="Add your UPI ID" soft small on={upi} />
+                    </>
+                  )}
+                </View>
                 <Btn
-                  arrow
-                  title={
-                    (demo ? "Simulate payment" : "Pay with Cashfree") +
-                    " · ₹" +
-                    tx.amount
+                  title={`I received ₹${tx.amount}`}
+                  on={() =>
+                    sure({
+                      title: `Did you get ₹${tx.amount}?`,
+                      body: "Check your cash or your UPI app first. This can’t be changed later.",
+                      yes: "Yes, I got it",
+                      op: "received",
+                      id: receipt.id,
+                    })
                   }
-                  on={() => pay(receipt.id)}
                 />
-                <T c={muted}>
-                  Or pay your rider in cash. They confirm it on their phone.
-                </T>
+                {tx.state === "pending" && (
+                  <Btn
+                    soft
+                    danger
+                    title="Customer did not pay"
+                    on={() =>
+                      sure({
+                        title: "Customer did not pay?",
+                        body: "We tell the customer that the money has not arrived. They can’t book again until you confirm it.",
+                        yes: "Not paid",
+                        op: "unpaid",
+                        id: receipt.id,
+                      })
+                    }
+                  />
+                )}
               </>
             )}
-            {tx?.state === "pending" && tx.user === me!.id && (
+            {receipt.status === "completed" && (
               <>
-                <Btn
-                  title={`I received ₹${tx.amount} in cash`}
-                  on={() => act("cash", { id: receipt.id })}
-                />
-                <T c={muted}>
-                  Also tap it if they paid to your own UPI. A payment in the app
-                  shows up here by itself.
+                <T b={800} n={17} style={{ textAlign: "center" }}>
+                  {stars
+                    ? "Your rating"
+                    : receipt.customer === me!.id
+                      ? "Rate your rider"
+                      : "Rate your customer"}
                 </T>
-              </>
-            )}
-            {tx && !demo && !tx.utr && tx.state !== "cash" && (
-              <Btn title="Check status" soft on={() => verify(tx.id)} />
-            )}
-            {receipt.status === "completed" && receipt.customer === me!.id && (
-              <>
-                <T b={700}>Rate your ride</T>
-                <Row>
+                <Row g={4} style={{ justifyContent: "center" }}>
                   {[1, 2, 3, 4, 5].map((n) => (
                     <Pressable
                       key={n}
                       accessibilityRole="button"
                       accessibilityLabel={`Rate ${n} of 5`}
-                      disabled={!!receipt.rating}
-                      style={s.tile}
+                      disabled={!!stars}
+                      style={[s.center, { width: 52, height: 48 }]}
                       onPress={() =>
                         act("review", { id: receipt.id, rating: n })
                       }
                     >
-                      <Star
-                        size={22}
-                        color={receipt.rating >= n ? saffron : border}
-                      />
+                      {/* A new key lets the chosen stars pop in one by one */}
+                      <Rise key={"" + (stars >= n)} pop i={n}>
+                        <Star
+                          size={36}
+                          color={stars >= n ? orange : "#C6CDD6"}
+                        />
+                      </Rise>
                     </Pressable>
                   ))}
                 </Row>
@@ -1889,7 +2712,7 @@ export default function Mobile({
             )}
             {!rider &&
               receipt.customer === me!.id &&
-              tx?.state !== "pending" &&
+              !owed &&
               !!receipt.from.lat && (
                 <Btn
                   title={
@@ -1897,35 +2720,46 @@ export default function Mobile({
                   }
                   soft
                   on={() => {
-                    const { from, to, fare } = receipt;
-                    origin(from);
-                    end(to);
+                    const { from, via, to, fare } = receipt;
+                    const points = [from, ...via, to];
                     run(async () => {
                       await calculate(
-                        from,
-                        to,
+                        points,
                         fare.unit || "km",
                         fare.units || 1,
+                        receipt.parcel,
                       );
-                      back();
+                      send(receipt.parcel);
+                      reach(receipt.receiver || "");
+                      travel(points);
+                      open("home");
                     });
                   }}
                 />
               )}
-            <Btn title="Done" on={back} arrow soft={tx?.state === "pending"} />
-            <Btn
-              title={
-                receipt.issue && !receipt.resolved
-                  ? "Support request open"
-                  : "Report a problem"
-              }
-              soft
+            <Btn title="Done" on={back} soft={!!owed} />
+            <Pressable
+              accessibilityRole="button"
               disabled={!!receipt.issue && !receipt.resolved}
-              on={() => report(receipt)}
-            />
+              onPress={() => report(receipt)}
+              style={[s.center, { minHeight: 44 }]}
+            >
+              <T b={700} c={muted}>
+                {receipt.issue && !receipt.resolved
+                  ? "Support request open"
+                  : "Report a problem"}
+              </T>
+            </Pressable>
           </>
         ) : (
-          <T>Trip unavailable</T>
+          <>
+            <Empty
+              icon={History}
+              title="Nothing left to do here"
+              hint="This trip is older than the ones shown in the app."
+            />
+            <Btn title="Done" on={back} />
+          </>
         );
       case "report":
       case "cancel":
@@ -1938,41 +2772,50 @@ export default function Mobile({
                 on={() => phone("112")}
               />
             )}
+            {page === "cancel" && approaching && !isDriver && (
+              <Btn title="Find another rider" on={() => act("another")} />
+            )}
             {page === "cancel" &&
-              (isDriver
-                ? [
-                    "Passenger not at the pickup",
-                    "Passenger asked me to cancel",
-                    "Problem with my vehicle",
-                  ]
-                : [
-                    "Waiting too long",
-                    "My plans changed",
-                    "Wrong pickup or destination",
-                    "Rider asked me to cancel",
-                  ]
-              ).map((why) => (
+              reasons.map((why) => (
                 <Pressable
                   key={why}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: text === why }}
-                  onPress={() => input(why)}
+                  onPress={() => {
+                    input(why);
+                    err("");
+                  }}
                   style={[
                     s.card,
-                    { paddingVertical: 13 },
+                    { paddingVertical: 14 },
                     text === why && s.picked,
                   ]}
                 >
-                  <T b={700}>{why}</T>
+                  <Row>
+                    <T style={s.fill} b={700} c={ink}>
+                      {why}
+                    </T>
+                    <Radio selected={text === why} />
+                  </Row>
                 </Pressable>
               ))}
             <Field
-              value={text}
-              onChangeText={input}
+              value={page === "cancel" && reasons.includes(text) ? "" : text}
+              onChangeText={(v) => {
+                input(v);
+                err("");
+              }}
+              accessibilityLabel={
+                page === "cancel" ? "Another reason" : "What happened?"
+              }
               placeholder={
                 page === "cancel" ? "Another reason" : "What happened?"
               }
               maxLength={200}
+              style={{
+                minHeight: page === "cancel" ? 60 : 120,
+                textAlignVertical: "top",
+              }}
               multiline
             />
             <Btn
@@ -2002,275 +2845,405 @@ export default function Mobile({
     (page === "home" && !trip && dismissed !== b.settings.message
       ? b.settings.message
       : "");
+  const head = (right?: ReactNode, leave = back) => (
+    <Row
+      g={12}
+      style={{
+        paddingHorizontal: 20,
+        paddingTop: top + 12,
+        paddingBottom: 12,
+      }}
+    >
+      <Round icon={ArrowLeft} label="Back" on={leave} />
+      <T b={800} style={s.fill} n={compact ? 18 : 22} lines={2}>
+        {titles[under]}
+      </T>
+      {under === "account" && (
+        <Round
+          icon={RefreshCw}
+          size={18}
+          label="Refresh profile"
+          on={() => sync()}
+        />
+      )}
+      {right}
+    </Row>
+  );
+  const wide = trip && (approaching || trip.status === "started") && !overview;
+  const pricesShown = under === "home" && !trip && !rider && !!quote;
+  const buttons = under === "home" && !quoting && foot();
   return (
     <Avoid>
-      <View style={{ flex: 1, paddingBottom: bottom }}>
-        {page === "home" ? (
-          <>
-            <View
-              style={{
-                flex: 1,
-                minHeight: 100,
-                backgroundColor: "white",
-                overflow: "hidden",
-              }}
-            >
-              <Map
-                demo={demo}
-                reset={reset}
-                rider={rider}
-                from={trip?.from || (!rider ? pick : undefined)}
-                to={trip?.to || (!rider ? drop : undefined)}
-                nearby={trip ? [] : near?.nearby || []}
-                driver={
-                  trip?.position || (rider && me.seen ? me.pos : undefined)
-                }
-                line={trip?.fare.route.line || fare?.route.line}
-                pick={
-                  !trip && !rider
-                    ? (p) => {
-                        end(p);
-                        setQuote(undefined);
-                      }
-                    : undefined
-                }
-              />
-              <Row
+      <View
+        style={{ flex: 1, paddingBottom: bottom }}
+        onLayout={({ nativeEvent: { layout } }) =>
+          setCompact(layout.width < 345 || layout.height < 690)
+        }
+      >
+        <View
+          style={s.fill}
+          aria-hidden={popup}
+          importantForAccessibility={popup ? "no-hide-descendants" : "auto"}
+        >
+          {under === "home" ? (
+            <View style={[s.fill, { overflow: "hidden" }]}>
+              <View
+                testID="ride-map"
                 style={{
-                  ...s.spread,
-                  position: "absolute",
-                  top: top + 12,
-                  left: 15,
-                  right: 15,
+                  flex: 1,
+                  minHeight: top + 70,
+                  backgroundColor: mapColors.land,
+                  overflow: "hidden",
                 }}
               >
-                <Pressable
-                  style={s.glass}
-                  onPress={() => (trip ? report(trip) : open("mode"))}
+                <Map
+                  demo={demo}
+                  reset={reset}
+                  rider={rider}
+                  top={top}
+                  stage={mapStage}
+                  radius={searching ? trip?.radius : undefined}
+                  vehicle={
+                    trip?.fare.vehicle || (rider ? me.vehicle : fare?.vehicle)
+                  }
+                  overview={overview}
+                  from={trip?.from || (!rider ? pick : undefined)}
+                  via={trip?.via || (!rider ? via : [])}
+                  to={trip?.to || (!rider ? drop : undefined)}
+                  nearby={near?.nearby || []}
+                  driver={
+                    trip?.position ||
+                    (rider ? (me.online || demo ? me.pos : pick) : undefined)
+                  }
+                  line={trip?.fare.route.line || fare?.route.line}
+                  pick={
+                    !trip && !rider
+                      ? (p) => {
+                          end(p);
+                          setQuote(undefined);
+                          nameOf(client, p).then((label) =>
+                            end((x) => (x === p ? { ...p, label } : x)),
+                          );
+                        }
+                      : undefined
+                  }
+                />
+                <Row
+                  style={{
+                    ...s.spread,
+                    position: "absolute",
+                    top: top + 10,
+                    left: 16,
+                    right: 16,
+                  }}
                 >
-                  <Row g={7}>
-                    {trip ? (
-                      <ShieldCheck color={green} size={17} />
-                    ) : (
-                      <Mark size={24} />
+                  {pricesShown ? (
+                    <Round float icon={ArrowLeft} label="Back" on={clear} />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        s.glass,
+                        pressed && { transform: [{ scale: 0.96 }] },
+                      ]}
+                      onPress={() => (trip ? report(trip) : open("mode"))}
+                    >
+                      <Row g={7}>
+                        {trip ? (
+                          <ShieldCheck color={green} size={20} />
+                        ) : (
+                          <Mark size={26} />
+                        )}
+                        <T n={15} b={800}>
+                          {trip
+                            ? "Safety"
+                            : rider
+                              ? "Rider"
+                              : me.approved
+                                ? "Customer"
+                                : "Rydkro"}
+                        </T>
+                        {!trip && <ChevronDown size={15} color={ink} />}
+                      </Row>
+                    </Pressable>
+                  )}
+                  <Row g={8}>
+                    {/* No room for it on a narrow phone; the profile has it too */}
+                    {!!helpful && (trip || !compact) && (
+                      <Round
+                        float
+                        icon={MessageCircle}
+                        label="Help"
+                        on={help}
+                      />
                     )}
-                    <T n={14} b={800}>
-                      {trip ? "Safety" : rider ? "Rider" : "Customer"}
-                    </T>
-                    {!trip && <ChevronDown size={15} color={ink} />}
+                    {!trip ? (
+                      <>
+                        <Round
+                          float
+                          icon={Bell}
+                          label="Notifications"
+                          on={() => open("inbox")}
+                        >
+                          {me.inbox.some((n) => !n.read) && (
+                            <View style={[s.tiny, styles.news]} />
+                          )}
+                        </Round>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Profile"
+                          onPress={() => open("account")}
+                          hitSlop={3}
+                          style={({ pressed }) => [
+                            s.tile,
+                            s.float,
+                            pressed && { transform: [{ scale: 0.92 }] },
+                          ]}
+                        >
+                          <Avatar name={me.name} size={36} />
+                        </Pressable>
+                      </>
+                    ) : (
+                      !["offered", "searching", "confirming"].includes(
+                        trip.status,
+                      ) && (
+                        <Round
+                          float
+                          icon={Share2}
+                          size={19}
+                          label="Share trip"
+                          on={() => share(trip)}
+                        />
+                      )
+                    )}
                   </Row>
-                </Pressable>
-                {!rider && !trip ? (
-                  <Pressable
-                    onPress={() => (pick ? refreshNear(pick) : locate())}
-                    style={s.glass}
-                  >
-                    <Row g={6}>
-                      <View style={[s.tiny, { backgroundColor: green }]} />
-                      <T b={800} n={12}>
-                        {near?.unserved
-                          ? "Outside zone"
-                          : near
-                            ? near.count + " nearby · 5 km"
-                            : "Find riders"}
-                      </T>
-                    </Row>
-                  </Pressable>
-                ) : trip &&
-                  ["offered", "searching", "confirming"].includes(
-                    trip.status,
-                  ) ? (
-                  <View style={s.glass}>
-                    <T n={13} b={800}>
-                      {trip.status === "confirming"
-                        ? "Fare review"
-                        : trip.radius < 1
-                          ? trip.radius * 1000 + " m radius"
-                          : trip.radius + " km radius"}
-                    </T>
-                  </View>
-                ) : (
-                  <Pressable
-                    style={s.glass}
-                    onPress={() =>
-                      trip
-                        ? maps(
-                            isDriver && trip.status !== "started"
-                              ? trip.from
-                              : trip.to,
-                          )
-                        : open("money")
-                    }
-                  >
-                    <Row g={6}>
-                      {trip ? (
-                        <Navigation color={ink} size={16} />
-                      ) : (
-                        <Wallet size={16} color={ink} />
-                      )}
-                      <T n={13} b={800}>
-                        {trip ? "Directions" : "₹" + earnings}
-                      </T>
-                    </Row>
-                  </Pressable>
-                )}
-              </Row>
-              {!trip && (
-                <Pressable
-                  accessibilityLabel="Notifications"
-                  style={[
-                    s.glass,
-                    {
-                      position: "absolute",
-                      bottom: 41,
-                      left: 15,
-                      width: 43,
-                      paddingHorizontal: 0,
-                    },
-                  ]}
-                  onPress={() => open("inbox")}
-                >
-                  <Bell size={18} color={ink} />
-                  {me.inbox.some((n) => !n.read) && (
-                    <View
+                </Row>
+                {!trip &&
+                  !rider &&
+                  !due &&
+                  b.settings.bookings &&
+                  !pricesShown && (
+                    <Pressable
+                      accessibilityRole="button"
                       style={[
-                        s.tiny,
+                        s.glass,
                         {
-                          backgroundColor: orange,
                           position: "absolute",
-                          top: 7,
-                          right: 9,
+                          bottom: 44,
+                          left: 16,
+                          minHeight: 40,
                         },
                       ]}
-                    />
+                      onPress={() => (pick ? refreshNear(pick) : locate())}
+                    >
+                      <Row g={7}>
+                        <View
+                          style={[
+                            s.tiny,
+                            { backgroundColor: near?.count ? green : orange },
+                          ]}
+                        />
+                        <T b={700} n={13}>
+                          {near?.unserved
+                            ? "Outside service area"
+                            : near
+                              ? near.count + " nearby · 5 km"
+                              : "Find riders"}
+                        </T>
+                      </Row>
+                    </Pressable>
                   )}
-                </Pressable>
-              )}
-              {!trip && !rider && (
-                <Pressable
+                <View style={{ position: "absolute", right: 16, bottom: 44 }}>
+                  <Round
+                    float
+                    icon={wide ? MapPinned : LocateFixed}
+                    label={
+                      wide
+                        ? "Show full route"
+                        : mapStage === "location" && !rider
+                          ? "Use my location for pickup"
+                          : "Recenter map"
+                    }
+                    on={() => {
+                      if (trip && (approaching || trip.status === "started"))
+                        setOverview((v) => !v);
+                      else if (mapStage === "location" && !rider && !demo)
+                        locate();
+                      center((n) => n + 1);
+                    }}
+                  />
+                </View>
+              </View>
+              {starting ? (
+                <Drawer
+                  top={top}
+                  peek={2}
+                  head={<Rise>{homeCustomer()}</Rise>}
+                  rows={pick && !drop ? again : []}
+                />
+              ) : (
+                <View
                   style={[
-                    s.glass,
+                    s.sheet,
                     {
-                      position: "absolute",
-                      right: 15,
-                      bottom: 41,
-                      paddingHorizontal: 13,
+                      maxHeight: trip
+                        ? compact
+                          ? "72%"
+                          : "78%"
+                        : pricesShown
+                          ? "72%"
+                          : "66%",
+                      flexShrink: 1,
                     },
                   ]}
-                  onPress={() => route("to")}
                 >
-                  <Row g={6}>
-                    <MapPinned size={16} color={ink} />
-                    <T b={800} n={12}>
-                      Edit route
-                    </T>
-                  </Row>
-                </Pressable>
+                  {trip &&
+                    (trip.status === "confirming" ||
+                      (isDriver && trip.status === "offered")) && (
+                      <Drain
+                        left={Math.max(0, trip.expires - tick)}
+                        of={
+                          trip.status === "offered"
+                            ? 20
+                            : b.settings.confirm_seconds
+                        }
+                      />
+                    )}
+                  <ScrollView
+                    key={
+                      trip?.status ||
+                      (rider
+                        ? "rider"
+                        : quote || quoting
+                          ? "fares"
+                          : "customer")
+                    }
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <Rise immediate={!!trip}>
+                      {trip
+                        ? onTrip(trip)
+                        : rider
+                          ? homeRider()
+                          : homeCustomer()}
+                    </Rise>
+                  </ScrollView>
+                  {buttons && (
+                    <View style={[s.footer, { gap: 4 }]}>{buttons}</View>
+                  )}
+                </View>
               )}
             </View>
-            <View style={[s.sheet, { maxHeight: trip ? "76%" : "63%" }]}>
-              <View style={s.handle} />
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                {trip ? onTrip(trip) : rider ? homeRider() : homeCustomer()}
-              </ScrollView>
-            </View>
-            {!trip && (
-              <Row
-                style={{
-                  ...s.glass,
-                  borderRadius: 26,
-                  marginHorizontal: 14,
-                  marginVertical: 8,
-                  paddingHorizontal: 4,
-                  paddingVertical: 5,
-                }}
-                g={0}
-              >
-                {(
-                  [
-                    { p: "home", l: "Home", icon: House },
-                    { p: "trips", l: "Trips", icon: History },
-                    { p: "money", l: "Payments", icon: Wallet },
-                    { p: "account", l: "Account", icon: CircleUserRound },
-                  ] as const
-                ).map((a) => (
-                  <Pressable
-                    key={a.p}
-                    style={[s.fill, s.center, { minHeight: 44, gap: 3 }]}
-                    onPress={() => (a.p === "home" ? sync() : open(a.p))}
+          ) : (
+            <View style={s.fill}>
+              {under !== "route" && head()}
+              {under === "route" ? (
+                <Rise from={70} style={s.fill}>
+                  <RoutePicker
+                    client={client}
+                    points={plan}
+                    focus={focus}
+                    head={head}
+                    recent={recent}
+                    next={parcel ? "See prices" : "See rides"}
+                    locate={(take) =>
+                      run(async () => {
+                        if (demo) return take(places[0]);
+                        const p = await client.locate!();
+                        const label = await nameOf(client, p);
+                        take(label === "Pinned location" ? p : { ...p, label });
+                      })
+                    }
+                    submit={(list) =>
+                      run(async () => {
+                        // The address of the pickup may have come in the meantime
+                        const points = list.map((p) =>
+                          pick && p.lat === pick.lat && p.lng === pick.lng
+                            ? pick
+                            : p,
+                        );
+                        await calculate(points);
+                        travel(points);
+                        center((n) => n + 1);
+                        back();
+                      })
+                    }
+                  />
+                </Rise>
+              ) : (
+                <ScrollView
+                  key={under}
+                  contentContainerStyle={s.pad}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <Rise
+                    style={{
+                      gap: ["account", "money", "trips", "inbox"].includes(
+                        under,
+                      )
+                        ? 0
+                        : 14,
+                    }}
                   >
-                    <View
-                      style={[
-                        s.tab,
-                        a.p === "home" && { backgroundColor: saffron },
-                      ]}
-                    >
-                      <a.icon
-                        size={20}
-                        color={a.p === "home" ? "white" : ink}
-                      />
-                    </View>
-                    <T n={11} b={800}>
-                      {a.l}
-                    </T>
-                  </Pressable>
-                ))}
-              </Row>
-            )}
-          </>
-        ) : (
-          <>
-            <Row style={{ padding: 18, paddingTop: top + 14 }}>
-              <Pressable
-                accessibilityLabel="Back"
-                onPress={back}
-                style={s.tile}
-              >
-                <ArrowLeft color={ink} size={21} />
-              </Pressable>
-              <T b={800} n={22}>
-                {titles[page]}
-              </T>
-            </Row>
-            <ScrollView
-              contentContainerStyle={s.pad}
-              keyboardShouldPersistTaps="handled"
+                    {pages(under)}
+                  </Rise>
+                </ScrollView>
+              )}
+            </View>
+          )}
+          {!!net && (
+            <View
+              accessibilityLiveRegion="polite"
+              style={{ backgroundColor: ink, padding: 9 }}
             >
-              <Rise key={page} style={{ gap: 14 }}>
-                {pages()}
-              </Rise>
-            </ScrollView>
-          </>
-        )}
-        {!!banner && (
-          <Pressable
-            onPress={() => {
-              if (error) err("");
-              else dismiss(b.settings.message);
-            }}
-            style={{
-              position: "absolute",
-              top: top + 65,
-              left: 14,
-              right: 14,
-              backgroundColor: error ? red : saffron,
-              padding: 13,
-              borderRadius: 17,
-              boxShadow: "0 5px 16px #00000024",
-            }}
-          >
-            <Row>
-              <T n={14} b={700} style={s.fill} c="white">
-                {banner}
+              <T n={13} b={700} c="white" style={{ textAlign: "center" }}>
+                {net === "off"
+                  ? "No internet. Showing your last update."
+                  : "Slow connection. Still loading."}
               </T>
-              <X size={14} color="white" />
-            </Row>
-          </Pressable>
+            </View>
+          )}
+        </View>
+        <Popup
+          id={popup ? page : ""}
+          title={titles[page]}
+          top={top}
+          bottom={bottom}
+          shut={shut}
+        >
+          {popup && pages(page)}
+        </Popup>
+        {!!banner && (
+          <Rise
+            key={banner}
+            style={{ position: "absolute", top: top + 68, left: 14, right: 14 }}
+          >
+            <Pressable
+              onPress={() => {
+                if (error) err("");
+                else dismiss(b.settings.message);
+              }}
+              accessibilityRole="button"
+              accessibilityHint="Dismiss"
+              accessibilityLiveRegion="polite"
+              style={{
+                backgroundColor: error ? red : ink,
+                padding: 15,
+                borderRadius: 22,
+                boxShadow: "0 6px 18px #17213133",
+              }}
+            >
+              <Row>
+                <T n={14} b={700} style={s.fill} c="white">
+                  {banner}
+                </T>
+                <X size={14} color="white" />
+              </Row>
+            </Pressable>
+          </Rise>
         )}
-        {busy && (
+        {busy && !(quoting && page === "home") && (
           <View
             collapsable={false}
             style={{
@@ -2285,7 +3258,7 @@ export default function Mobile({
           >
             {/* Quick requests finish before the spinner would show */}
             <Rise pop i={6} style={s.glass}>
-              <ActivityIndicator color={orange} />
+              <Wait />
             </Rise>
           </View>
         )}

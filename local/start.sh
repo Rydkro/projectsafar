@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Rydkro demo in WSL/Linux with its own MySQL on 127.0.0.1:3307. Ctrl+C stops both.
+# Runs the Rydkro demo in WSL/Linux with its own MySQL on 127.0.0.1:3307 and, if installed, MongoDB on 27018. Ctrl+C stops them.
 # --fresh deletes the local rides first and starts again from the sample data.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,7 +40,8 @@ init=()
 mysqld --no-defaults --datadir="$data/db" --socket="$sock" --pid-file="$data/pid" \
   --bind-address=127.0.0.1 --port=3307 --mysqlx=OFF --log-error="$data/mysqld.log" "${init[@]}" &
 db=$!
-trap 'kill $db 2>/dev/null; wait $db 2>/dev/null || true' EXIT
+temp=""
+trap 'kill $db $temp 2>/dev/null; wait $db $temp 2>/dev/null || true' EXIT
 trap 'exit 130' INT TERM HUP
 
 for _ in $(seq 60); do
@@ -51,6 +52,16 @@ done
 admin mysql --no-defaults -urydkro -S "$sock" -e 'SELECT 1' rydkro_demo >/dev/null
 rm -f "$data/init.sql"
 touch "$data/.ready"
+
+# Its own MongoDB, so data of other projects on this PC stays apart
+if command -v mongod >/dev/null; then
+  mkdir -p "$data/temp"
+  mongod --dbpath "$data/temp" --bind_ip 127.0.0.1 --port 27018 --unixSocketPrefix "$data" --logpath "$data/mongod.log" >/dev/null &
+  temp=$!
+  export MONGO_URL="mongodb://127.0.0.1:27018/rydkro_temp"
+else
+  echo "MongoDB is not installed, so there are no analytics. Everything else works."
+fi
 
 echo "Open http://127.0.0.1:8787"
 cd api

@@ -5,7 +5,7 @@ RUN npm ci --no-audit --no-fund
 COPY app ./
 RUN npm run check && npm run build
 
-FROM rust:1.90-bookworm AS server
+FROM rust:1.94.1-bookworm AS server
 WORKDIR /src
 COPY core ./core
 COPY api ./api

@@ -7,13 +7,25 @@ dist/
 .env.local
 .env.*.local
 google-services.json
+*firebase-adminsdk*.json
 GoogleService-Info.plist
 *.keystore
 *.p12
 *.mobileprovision
 *.pem
+# The public certificate that the app checks updates with
+!/app/certs/ota.pem
 *.key
 *.p8
 *.jks
 .DS_Store
 backups/
+# Made on the server
+/prod/.env.ota
+/prod/.deployed
+/prod/.lock
+/prod/deploy.log
+# Made by local phone builds
+/app/android/
+/app/ios/
+/app/modules/*/android/build/

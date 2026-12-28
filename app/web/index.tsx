@@ -12,7 +12,8 @@ import {
 import Mobile from "../src/Mobile";
 import { Mark } from "../src/Art";
 import { Client, Ask, post } from "../src/data";
-import { Scene, away } from "../src/Motion";
+import { away } from "../src/Motion";
+import { Space } from "../src/Space";
 import { Guard } from "../src/UI";
 import binary from "./rydkro_core.wasm?url";
 import Admin from "./Admin";
@@ -210,6 +211,30 @@ function Web() {
     choose("rider");
     restart((v) => v + 1);
   }
+  if (demo === false && !users.admin)
+    return (
+      <div className="entry">
+        <Space leaving={leaving} />
+        <div className="access">
+          <div className="wordmark">RyD</div>
+          <form className="login" onSubmit={login}>
+            <h1>Admin sign-in</h1>
+            <input
+              type="password"
+              aria-label="Admin access token"
+              placeholder="Access token"
+              autoComplete="current-password"
+              value={key}
+              onChange={(e) => secret(e.target.value)}
+            />
+            <button className="primary" disabled={leaving}>
+              Continue <ArrowRight size={17} color="currentColor" />
+            </button>
+            {error && <p role="alert">{error}</p>}
+          </form>
+        </div>
+      </div>
+    );
   return (
     <div className={"shell " + (admin ? "desk" : "preview") + " " + single}>
       <header>
@@ -252,27 +277,7 @@ function Web() {
         )}
       </header>
       {!users.admin ? (
-        demo === false ? (
-          <form className="login" onSubmit={login}>
-            <Scene mode={leaving ? "go" : "ride"} height={210} />
-            <div>
-              <h1>Admin sign-in</h1>
-              <input
-                type="password"
-                aria-label="Admin access token"
-                placeholder="Access token"
-                value={key}
-                onChange={(e) => secret(e.target.value)}
-              />
-              <button className="primary" disabled={leaving}>
-                Continue <ArrowRight size={17} color="currentColor" />
-              </button>
-              {error && <p role="alert">{error}</p>}
-            </div>
-          </form>
-        ) : (
-          <div className="loading">{error || "Starting Rydkro…"}</div>
-        )
+        <div className="loading">{error || "Starting Rydkro."}</div>
       ) : (
         <>
           {demo && (

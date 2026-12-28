@@ -1,53 +1,54 @@
 # Rydkro
 
-A bike-first ride-booking pilot for India. One React Native application has customer and rider modes. A React web console manages the service. A Rust API and MySQL 8.4 store the operational data.
+A bike-first ride-booking pilot for India. One React Native application has customer and rider modes. A React web console manages the service. A Rust API keeps accounts, trips and payments in MySQL 8.4. MongoDB holds rider locations and figures and deletes them after 30 days.
 
 | Folder | What it holds |
 | --- | --- |
 | `app/` | Phone app (`src/`) and web admin (`web/`), sharing the same screens |
-| `api/` | Server: MySQL, Cashfree, Google, SMS and push |
+| `api/` | Server: MySQL, MongoDB, Cashfree, Google, SMS and push |
 | `core/` | Ride, fare and payment rules, used by the server and the offline preview |
 | `local/` | Run and test on your own machine. `windows/` holds the older Windows and Docker launcher |
-| `prod/` | Everything for the real server: settings, HTTPS, start and backup |
+| `prod/` | Everything for the real server: settings, Cloudflare tunnel, start and backup |
+| `cloudflare/` | The free web address until there is a domain |
 | `tests/` | API, payment and browser tests, and the fake payment provider |
 | `docs/` | How the service works, settings in detail, launch checks |
 | `.github/` | The checks GitHub runs on every push |
 
 ## 1. Local: build and test
 
-Needs WSL or Linux with Rust, Node 22.13+ (not 23 or 25), MySQL 8 (`mysqld`) and Python 3. The phone app also needs the Android SDK and a Windows emulator device named `Rydkro`.
+Needs WSL or Linux with Rust, Node 22.13+ (not 23 or 25), MySQL 8 (`mysqld`) and Python 3. MongoDB (`mongod`) is optional: without it there are no figures. The phone app also needs the Android SDK and a Windows emulator device named `Rydkro`.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Starts the web app, API and a private MySQL at http://127.0.0.1:8787. Data stays in `.mysql/`. Ctrl+C stops all of it. |
+| `npm run dev` | Starts the web app, API and a private MySQL and MongoDB at http://127.0.0.1:8787. Data stays in `.mysql/`. Ctrl+C stops all of it. |
 | `npm run dev:fresh` | Same, but deletes the local data and loads the samples again. Use it when no riders appear: sample passes expire after 5 days. |
 | `npm run app` | In a second terminal: boots the emulator if no phone is connected and opens the app. |
-| `npm run test:local` | Tests everything that needs no real account: rules, API, MySQL, then sign-in, payments, refund flags and stuck trips against a fake Cashfree, Google and SMS. Uses its own ports and database, so it can run beside `npm run dev`. |
+| `npm run test:local` | Tests everything that needs no real account: rules, API, MySQL, then sign-in, auto-pay and stuck trips against a fake Cashfree, Google and SMS. Uses its own ports and database, so it can run beside `npm run dev`. |
 | `npm test` | Only the quick tests, in a few seconds. |
 
-GitHub runs `npm run test:local` on every push. It also builds the production containers, signs in over HTTPS and restores a backup (`tests/containers.sh`), which needs Docker.
+GitHub runs `npm run test:local` on every push. It also builds the production containers, signs in and restores a backup (`tests/containers.sh`), which needs Docker. If [LocalStack](https://docs.localstack.cloud) is running, a stand-in for AWS on your own machine, that test also copies the backup to S3 and restores it from there.
 
 Browser tests run as part of `test:local` once Python Playwright is installed (`pip install playwright && playwright install chromium`). Without it they are skipped and the last line says so.
 
 ## 2. Production: sandbox, then live
 
-Runs on a Linux server with Docker, curl and openssl, ports 80 and 443 open, and a domain pointing at it. HTTPS certificates are automatic.
+Runs on a Linux server with Docker, curl and openssl. Cloudflare does HTTPS and reaches the server through a tunnel, so no web port is open. The accounts and keys it needs are in [Operating Rydkro](docs/Operations.md#external-setup).
 
 1. **Settings.** Run `bash prod/start.sh`. The first run creates `prod/.env` with new passwords and stops. Fill in the empty values ([what each one is](docs/Operations.md#external-setup)). Never commit this file.
-2. **Check.** `bash prod/start.sh --check` tests the format, your Cashfree and Google keys and the domain, without charging anything.
+2. **Check.** `bash prod/start.sh --check` tests the format, your Cashfree and Google keys, without charging anything.
 3. **Sandbox.** `bash prod/start.sh` starts it with fake money. Install the app on real phones and go through the [release checks](docs/Operations.md#release-checks-still-required).
 4. **Live.** Put the live Cashfree keys and `CASHFREE_MODE=live` in `prod/.env`, then run `bash prod/start.sh --live`. Live starts with its own empty database, so sandbox riders and payments never mix with real ones.
 
 | Task | How |
 | --- | --- |
-| Release a new version | Push to `main` and wait for the green check on GitHub, `git tag v1.2.0 && git push --tags`, then on the server `git pull` and the same start command. It saves the database first, and a failed build leaves the running version alone. Phones stay signed in and riders stay online. Only the admin signs in again. |
-| Go back to the old version | `git checkout v1.1.0`, then the same start command. |
-| Back up | Happens by itself once a day, into `backups/`. Files are named after the day of the month, so each one is kept for a month or two. **Copy them off the server**, or losing the server loses them too. `bash prod/start.sh --backup` saves one right now. |
-| Restore | From `prod/`, with `P="docker compose -p rydkro-live -f compose.yaml"`: `$P stop api`, then `gunzip < ../backups/live-day-24.sql.gz \| $P exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot rydkro'`, then `$P start api`. |
+| Release a new version | Push to `main`. GitHub tests it, updates the server, then the testers' phones and, once you approve, the stores ([how it works](docs/Operations.md#releases)). The server saves its database first and goes back by itself if the new version does not start. Phones stay signed in and riders stay online. Only the admin signs in again. Without that setup: `git pull` on the server and the same start command. |
+| Go back to the old version | Server: `git revert` the commit and push. Phones: on GitHub, Actions → Update for phones → `undo`. |
+| Back up | Happens by itself once a day, into `backups/`. Files are named after the day of the month, so each one is kept for a month or two. With `BACKUP_BUCKET` set, each one is also copied to S3 within 10 minutes. **Without it, copy them off the server yourself**, or losing the server loses them too. `bash prod/start.sh --backup` saves one right now. |
+| Restore | From `prod/`, with `P="docker compose -p rydkro-live -f compose.yaml"`: `$P stop api`, then `gunzip < ../backups/live-day-24.sql.gz \| $P exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot rydkro'`, then `$P start api`. If the server is lost, download the file from the bucket in the AWS console, because the server's own key cannot read it. Save it as `backups/restore.sql.gz` and use that name here: a new server's first backup overwrites the file with today's name. If that already happened in the bucket, turn on **Show versions** there and take the older one. |
 | See errors | From `prod/`: `docker compose -p rydkro-live -f compose.yaml logs --tail 100 api` |
 | Hear about an outage | Point an uptime monitor at `https://DOMAIN/api/status`. It answers 503 when the database is away. |
 
-**Phone app builds.** These need an Expo account. In `app/`, set `EXPO_PUBLIC_API_URL` (your https address), `EXPO_PUBLIC_PROJECT_ID` and the Google Maps keys with `npx eas-cli env:create`, then run `npx eas-cli build --profile preview` for test phones or `--profile production` for the stores. A build without the server address or a Maps key fails on purpose. The app ID is `in.rydkro.app`; it cannot change after the first store upload. Both stores ask for a privacy page: give them `https://DOMAIN/privacy`. Google Play also asks why the app uses a location foreground service: an online rider is followed while Google Maps or another app is open.
+**Phone app builds.** GitHub makes them ([releases](docs/Operations.md#releases)). By hand, in `app/`, run `npx eas-cli build --profile preview` for test phones or `--profile production` for the stores. A build without the server address or a Maps key fails on purpose.
 
 ## Try the demo
 
@@ -55,7 +56,7 @@ Open http://127.0.0.1:8787 after `npm run dev`, or open `app/dist/index.html` di
 
 1. Choose **Book Bike** on the customer phone. Accept within 20 seconds on the rider phone.
 2. On the customer screen, confirm the exact fare. Both bike riders see the same ₹48 for the sample 4 km ride. The customer can also select an hourly or daily package using the Distance menu. Tap **I’ve arrived** on the rider screen. Copy the four digits shown only on the customer's screen, then start and complete the trip.
-3. Tap **I received ₹48 in cash** on the rider receipt. Or simulate payment on the customer receipt and go to **Admin panel → Transactions → Simulate settlement**, which gives the rider a separate settlement reference.
+3. On the customer's receipt, scan the rider's QR code or pay in cash. Then tap that the ₹48 arrived on the rider's receipt.
 4. In **Settings**, change the trial or search radii. On **Ride preview**, choose Ravi from the rider selector and send an application under **Account → Become a rider**. Approve it in **Riders**, then go online as Ravi.
 5. Test a message in **Notifications**. Open the bell on the relevant phone. Reset demo clears the simulated data.
 
@@ -69,7 +70,7 @@ Use **Admin panel → Zones** to create a circular pickup area. Set separate pri
 
 Extract the whole archive to a short writable location such as C:\Rydkro. Open **Start-Rydkro.cmd** inside the Rydkro folder. Keep the server and Metro windows open. The launcher downloads a private copy of Node, obtains Java if needed, uses Android SDK command-line tools to install the emulator and API 35 Google APIs image, creates a Rydkro_API_35 device, and installs Expo Go for SDK 58 on that emulator. First launch needs internet and several GB of disk space. Read the Android SDK terms when prompted. Windows Hypervisor Platform and CPU virtualization must be available for accelerated emulation. Follow your Windows script policy. The launcher was syntax-checked in PowerShell on Linux. Windows installation remains unverified.
 
-For saved rides and temporary analytics, start Docker Desktop in Linux container mode before launching. Compose builds the Rust server, MySQL 8.4 and MongoDB 7 plus a small analytics service. It generates a private local credential in .env.local. Preserve that file with the test database. Only the demo API on 127.0.0.1 port 8787 is published. The demo includes role shortcuts for browser testing. Keep it local. Use test information only. Close the Metro window before launching again.
+For saved rides and temporary analytics, start Docker Desktop in Linux container mode before launching. Compose builds the Rust server, MySQL 8.4 and MongoDB 8. It generates a private local credential in .env.local. Preserve that file with the test database. Only the demo API on 127.0.0.1 port 8787 is published. The demo includes role shortcuts for browser testing. Keep it local. Use test information only. Close the Metro window before launching again.
 
 When Docker is unavailable, the launcher uses a local Node server with the same Rust rules compiled to WebAssembly. This mode loses state when the Node server stops and has no database analytics. Close that server before switching modes. To run this option manually with Node 22+, run `node local/windows/preview.mjs`. Open [the test server](http://127.0.0.1:8787). For a browser-only offline demo, open app/dist/index.html.
 
@@ -82,11 +83,11 @@ docker compose --env-file .env.local -f local/windows/compose.yaml up -d --build
 docker compose --env-file .env.local -f local/windows/compose.yaml down
 ```
 
-The named MySQL volume persists. The local analytics service samples changes every three seconds and keeps the latest test state per ride or transaction in MongoDB. Overview refreshes the 24-hour figures every five seconds when analytics is available. The worker filters expired rows immediately and a TTL index removes them asynchronously. The window measures activity since the last MySQL event, including initial fixture imports. The projection excludes names, phones, PINs, coordinates, vendor IDs and payment URLs. MongoDB is optional for bookings. This demo worker is separate from provider mode.
+The named MySQL volume persists. The overview shows figures for the last 24 hours and 30 days from MongoDB. They hold no names, phones or PINs. Bookings work without MongoDB.
 
 ## Local run
 
-Use Rust 1.90+, Node 22.13+ or 24, npm and a C compiler. The committed WebAssembly file lets you build the web UI without installing the Wasm target. From the project root, build the web app and run the API.
+Use Rust 1.94.1+, Node 22.13+ or 24, npm and a C compiler. The committed WebAssembly file lets you build the web UI without installing the Wasm target. From the project root, build the web app and run the API.
 
 ```bash
 cd app

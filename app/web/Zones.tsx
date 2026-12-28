@@ -25,6 +25,7 @@ const blank: Zone = {
     [18, 180, 1200],
     [26, 300, 2000],
   ],
+  parcel: [15, 22, 32],
   periods: [],
 };
 export default function Zones({
@@ -140,8 +141,8 @@ export default function Zones({
                 onChange={(e) => change({ name: e.target.value })}
               />
             </label>
-            {field("Latitude", "lat", -90, 90)}
-            {field("Longitude", "lng", -180, 180)}
+            {field("Latitude", "lat", 6, 38)}
+            {field("Longitude", "lng", 68, 98)}
             {field("Radius · km", "radius", 0.1, 250)}
           </div>
           <a
@@ -165,6 +166,7 @@ export default function Zones({
           <div className="zgrid">
             <small>Vehicle</small>
             <small>₹ / km</small>
+            <small>Parcel ₹&nbsp;/&nbsp;km</small>
             <small>₹ / hour</small>
             <small>₹ / day</small>
             {types.map((k, i) => (
@@ -174,24 +176,42 @@ export default function Zones({
                   {k}
                 </div>
                 {["km", "hour", "day"].map((unit, j) => (
-                  <input
-                    aria-label={k + " per " + unit}
-                    type="number"
-                    min={1}
-                    max={[500, 10000, 100000][j]}
-                    required
-                    key={unit}
-                    value={z.prices[i][j] || ""}
-                    onChange={(e) =>
-                      change({
-                        prices: z.prices.map((row, a) =>
-                          row.map((v, b) =>
-                            a === i && b === j ? +e.target.value : v,
+                  <React.Fragment key={unit}>
+                    <input
+                      aria-label={k + " per " + unit}
+                      type="number"
+                      min={1}
+                      max={[500, 10000, 100000][j]}
+                      required
+                      value={z.prices[i][j] || ""}
+                      onChange={(e) =>
+                        change({
+                          prices: z.prices.map((row, a) =>
+                            row.map((v, b) =>
+                              a === i && b === j ? +e.target.value : v,
+                            ),
                           ),
-                        ),
-                      })
-                    }
-                  />
+                        })
+                      }
+                    />
+                    {unit === "km" && (
+                      <input
+                        aria-label={k + " parcel per km"}
+                        type="number"
+                        min={z.prices[i][0] || 1}
+                        max={500}
+                        required
+                        value={z.parcel[i] || ""}
+                        onChange={(e) =>
+                          change({
+                            parcel: z.parcel.map((v, a) =>
+                              a === i ? +e.target.value : v,
+                            ),
+                          })
+                        }
+                      />
+                    )}
+                  </React.Fragment>
                 ))}
               </React.Fragment>
             ))}
@@ -224,6 +244,9 @@ export default function Zones({
           <p>
             Override ₹/km for specific hours in IST. Other times use standard
             fares. Split overnight windows at midnight.
+          </p>
+          <p>
+            In a window a parcel costs the same extra per km as at other times.
           </p>
           {z.periods.map((p, i) => {
             const update = (v: Partial<typeof p>) =>
