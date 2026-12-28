@@ -47,8 +47,9 @@ function runtime() {
 if (process.env.EAS_BUILD_PROFILE) {
   if (!hasCertificate)
     throw Error("app/certs/ota.pem is missing. prod/ota.sh setup makes it");
-  if (!process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
-    throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
+  for (const name of ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SITE_URL"])
+    if (!process.env[name]?.startsWith("https://"))
+      throw Error(`Set ${name} to an https:// address`);
   if (!process.env.GOOGLE_ANDROID_KEY && !process.env.GOOGLE_IOS_KEY)
     throw Error("Set GOOGLE_ANDROID_KEY or GOOGLE_IOS_KEY");
 }

@@ -28,7 +28,8 @@ echo 'echo "$MAIN"' > bin/gh
 chmod +x bin/*
 export tmp PATH="$tmp/bin:$PATH" RELEASE_CHANNEL=unset GITHUB_STEP_SUMMARY="$tmp/summary"
 export GITHUB_SHA=ours GITHUB_REPOSITORY=a/b MAIN=ours
-export EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example GOOGLE_ANDROID_KEY=secret-key"
+site=EXPO_PUBLIC_SITE_URL=https://www.example
+export EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example $site GOOGLE_ANDROID_KEY=secret-key"
 runtime() { env "$@" node -p 'require("./app/app.config.js").runtimeVersion'; }
 now=$(runtime A=1)
 build() { # status, runtime, commit
@@ -84,8 +85,9 @@ stops() { # what, expected message, builds
 }
 stops "An Expo error" "not signed in" "not signed in"
 MAIN=newer stops "Newer code on main" "main has moved on" "$fits"
-EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example GOOGLE_IOS_KEY=secret-key" stops "A missing map key" "GOOGLE_ANDROID_KEY: is not set" "$fits"
-EXPO_ENV="GOOGLE_ANDROID_KEY=secret-key" stops "A missing address" "EXPO_PUBLIC_API_URL: is not set" "$fits"
+EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example $site GOOGLE_IOS_KEY=secret-key" stops "A missing map key" "GOOGLE_ANDROID_KEY: is not set" "$fits"
+EXPO_ENV="$site GOOGLE_ANDROID_KEY=secret-key" stops "A missing address" "EXPO_PUBLIC_API_URL: is not set" "$fits"
+EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example GOOGLE_ANDROID_KEY=secret-key" stops "A missing website" "EXPO_PUBLIC_SITE_URL: is not set" "$fits"
 REFUSED="A progressive rollout is already active for branch" stops "An update that only a part has" "everyone or undo for $now" "$fits"
 REFUSED="Server is down" stops "A refused update" "Server is down" "$fits"
 mv app/certs/ota.pem kept

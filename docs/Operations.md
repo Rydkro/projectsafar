@@ -89,7 +89,7 @@ The privacy page at https://DOMAIN/privacy comes from `api/pages/privacy.html`. 
 | BACKUP_BUCKET, BACKUP_KEY_ID, BACKUP_KEY_SECRET | Optional. An S3 bucket in Mumbai (ap-south-1) and the AWS key that may write to it. Each backup is copied there. A failed copy shows only in `logs offsite`, not in /api/status/backup. |
 | TUNNEL_TOKEN | Lets Cloudflare reach the server. From Networking → Tunnels. |
 | SMS_PER_DAY | Most sign-in codes sent in a day, 2000 unless set. Protects your SMS credit from scripts. One phone number gets at most 10 a day, and one client address a tenth of this number but at least 20. The log says when half are sent. |
-| DOMAIN | The server's public address without https://, such as api.example.com. |
+| DOMAIN | The website's address without https://, such as rydkro.villkro.in: the admin, trip and payment links and the legal pages. The phone app calls its own address, see below. |
 | TRUST_PROXY | Set by prod/compose.yaml. Use 1 only when every request arrives through one HTTPS proxy that sets X-Forwarded-For. Sign-in codes are limited to 20 a minute and admin sign-in to 12 a minute per client address. Unset behind a proxy, all users share one limit. Set without a proxy, callers can forge their address. |
 | PASS_RUPEES, PASS_DAYS | Optional server bootstrap defaults. Saved admin settings take precedence. |
 | GOOGLE_SERVER_KEY | Rust only. Enable Routes and Places API (New), restrict the key and set budgets. Text Search and route requests are billable. One account gets at most 50 prices, each two route requests, and 200 place searches a day. |
@@ -99,7 +99,8 @@ The privacy page at https://DOMAIN/privacy comes from `api/pages/privacy.html`. 
 | CASHFREE_MODE | Defaults to sandbox. Set it to live in prod/.env only after a finished test round and Cashfree's approval, then start with --live. |
 | GOOGLE_SERVICES_FILE | Path to the Android Firebase configuration. Configure FCM v1 and APNs credentials through EAS. |
 | EXPO_ACCESS_TOKEN | Optional server-side Expo push authentication. Never embed it in the app. |
-| EXPO_PUBLIC_API_URL | Customer and rider app API origin. Never put secrets in EXPO_PUBLIC variables. |
+| EXPO_PUBLIC_SITE_URL | The website's address, `https://` and `DOMAIN`. The app opens its trip, payment and legal pages there. |
+| EXPO_PUBLIC_API_URL | Customer and rider app API origin, such as https://rydkroapi.villkro.in. Never put secrets in EXPO_PUBLIC variables. |
 
 A phone stays signed in until it has not been used for 60 days. MySQL keeps only a hash of each session token. An admin session lasts 24 hours and ends when the server restarts, so a changed ADMIN_TOKEN locks out the old one. Sign-in codes expire in five minutes and allow five attempts. The pilot includes rate limits, ownership checks, PIN masking, idempotent booking and charges, and MySQL transactions. Active quotes, the availability cache and sign-in codes are held in memory, so a restart drops them. Riders stay online through a restart. Epoch time avoids timezone drift. Daily earnings and timestamps use India Standard Time.
 
@@ -161,7 +162,15 @@ Whoever has that key can still run their own version of the API, so keep it only
 `prod/ota.sh` runs [xprem](https://github.com/mercuretechnologies/xprem) next to the API, with its own database. The API does not need it: if it is down, phones keep the version they have.
 
 - **`prod/.env.ota` and `backups/ota.sql.gz` hold the key that signs updates.** Installed apps accept no other. Keep a copy of `.env.ota` in your password manager. To move to a new server, bring both files over and run `bash prod/ota.sh up`. Never run `setup` again.
-- In Cloudflare, give the tunnel the hostname `rydkroupdates.villkro.in` to `http://ota:3000`, with the path `^/(manifest|assets|hc$|[0-9a-f-]{36}/)`. That hides its sign-in page from the internet.
+- One Cloudflare tunnel has three hostnames:
+
+| Hostname | Path | Service | For |
+| --- | --- | --- | --- |
+| `rydkro.villkro.in` | | `http://api:8787` | Website and admin |
+| `rydkroapi.villkro.in` | `^/api/` | `http://api:8787` | Phone app and Cashfree's webhook |
+| `rydkroupdates.villkro.in` | `^/(manifest\|assets\|hc$\|[0-9a-f-]{36}/)` | `http://ota:3000` | App updates. The path hides its sign-in page. Leave out the backslashes |
+
+
 - After a restore, publish the newest update again: the backup holds no update files.
 
 ## Release checks still required

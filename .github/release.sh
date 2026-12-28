@@ -36,7 +36,7 @@ runtime=$(node -p 'require("./app.config.js").runtimeVersion')
 for platform in $(node -p 'Object.keys(require("./eas.json").submit.production).join(" ")'); do
   # sh prints the name and this text, never the value
   missing="is not set on Expo for $profile"
-  in_env ": \"\${EXPO_PUBLIC_API_URL:?$missing}\" \"\${GOOGLE_${platform^^}_KEY:?$missing}\" && node -e 'require(\"./app.config.js\")'"
+  in_env ": \"\${EXPO_PUBLIC_API_URL:?$missing}\" \"\${EXPO_PUBLIC_SITE_URL:?$missing}\" \"\${GOOGLE_${platform^^}_KEY:?$missing}\" && node -e 'require(\"./app.config.js\")'"
   while :; do
     next=$(next_step)
     read -r step id commit newest tries <<< "$next"
