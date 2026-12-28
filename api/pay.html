@@ -1,0 +1,18 @@
+<h1>Opening the payment page</h1>
+<p id="say">One moment.</p>
+<script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+<script>
+  const fail = () =>
+    (document.getElementById("say").textContent =
+      "The payment page did not open. Go back to the app and try again.");
+  try {
+    Cashfree({ mode: "{mode}" })
+      .subscriptionsCheckout({
+        subsSessionId: "{session}",
+        redirectTarget: "_self",
+      })
+      .then((r) => r?.error && fail(), fail);
+  } catch {
+    fail();
+  }
+</script>

@@ -1,0 +1,68 @@
+# Sends new versions of the app's code to phones. Started by prod/ota.sh, apart from the rest: going live makes
+# a new database there, and with a new signing key here every installed app would refuse its updates.
+name: rydkro-ota
+x-service: &service
+  restart: unless-stopped
+  # Rotates by itself; Docker's default log would fill the disk
+  logging:
+    driver: local
+  # On a 1 GB server these must run out of memory before MySQL does
+  mem_limit: 128m
+  oom_score_adj: 500
+services:
+  db:
+    <<: *service
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    command: ["-c", "shared_buffers=16MB", "-c", "max_connections=20"]
+    environment:
+      POSTGRES_USER: xprem
+      POSTGRES_PASSWORD: ${OTA_DB_PASSWORD:?Set OTA_DB_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      # With the address, because without it the short first start that makes the database counts as ready
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "xprem"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+  ota:
+    <<: *service
+    image: ghcr.io/mercuretechnologies/xprem@sha256:dfc851628edfbfa08edbac4c7591a4cfc11fcbafe95366c4d944a365bac16c7a
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [default, rydkro-ota]
+    environment:
+      BASE_URL: ${OTA_BASE:-https://rydkroupdates.villkro.in}
+      STORAGE_MODE: local
+      LOCAL_BUCKET_BASE_PATH: /app/updates
+      DB_URL: postgres://xprem:${OTA_DB_PASSWORD}@db:5432/xprem?sslmode=disable
+      DB_MIN_CONNS: "1"
+      DB_MAX_CONNS: "5"
+      # Seals the key that signs updates inside the database
+      DB_KEYS_MASTER_KEY_B64: ${OTA_MASTER_KEY:?Set OTA_MASTER_KEY}
+      JWT_SECRET: ${OTA_JWT_SECRET:?Set OTA_JWT_SECRET}
+      # prod/ota.sh signs in, which the server refuses without its dashboard
+      USE_DASHBOARD: "true"
+      # Read on the first start only
+      ADMIN_EMAIL: ${OTA_ADMIN_EMAIL:?Set OTA_ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${OTA_ADMIN_PASSWORD:?Set OTA_ADMIN_PASSWORD}
+      DISABLE_TELEMETRY: "true"
+      DISABLE_DEVICE_TELEMETRY: "true"
+      HIDE_IP_ADDRESS_IN_LOGS: "true"
+    volumes:
+      - updates:/app/updates
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 25
+networks:
+  # Shared with the tunnel of prod/compose.yaml, which reaches this server as http://ota:3000
+  rydkro-ota:
+    external: true
+volumes:
+  db:
+  updates:

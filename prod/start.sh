@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Runs Rydkro on a server with HTTPS: checks prod/.env, saves the database, builds and starts.
+# Runs Rydkro on a server behind Cloudflare: checks prod/.env, saves the database, builds and starts.
 #   --check   only check the settings
 #   --backup  only save the database
+#   --no-build  start the image that was built elsewhere and loaded here, because building needs 900 MB of memory
 #   --live    needed as well once CASHFREE_MODE=live, because real money then moves
+# If the new API does not start, the last one that answered is put back. The database is never restored.
 set -euo pipefail
 cd "$(dirname "$0")"
-check=0 save=0 live=0
+check=0 save=0 live=0 build=1
 for arg in "$@"; do
   case $arg in
     --check) check=1 ;;
     --backup) save=1 ;;
     --live) live=1 ;;
+    --no-build) build=0 ;;
     *) echo "Unknown option $arg"; exit 2 ;;
   esac
 done
@@ -18,7 +21,7 @@ done
 if [ ! -f .env ]; then
   (umask 077; while IFS= read -r line; do
     case $line in
-      MYSQL_PASSWORD=|MYSQL_ROOT_PASSWORD=|ADMIN_TOKEN=) echo "$line$(openssl rand -hex 24)" ;;
+      MYSQL_PASSWORD=|MYSQL_ROOT_PASSWORD=|MONGO_PASSWORD=|ADMIN_TOKEN=) echo "$line$(openssl rand -hex 24)" ;;
       *) echo "$line" ;;
     esac
   done < .env.example > .env)
@@ -32,34 +35,49 @@ export BACKUP_USER="$(id -u):$(id -g)" # The daily backup writes files this acco
 dc() { docker compose -p "rydkro-$mode" -f compose.yaml "$@"; }
 backup() {
   local file
-  file="../backups/$mode-day-$(date +%d).sql.gz"
+  # Indian time, like the daily backup, or a server on UTC would give the same day another name
+  file="../backups/$mode-day-$(TZ=IST-5:30 date +%d).sql.gz"
   (umask 077; mkdir -p ../backups &&
     dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot --single-transaction rydkro' | gzip > "$file.part") ||
     { echo "The backup failed, so nothing was changed."; exit 1; }
   mv "$file.part" "$file"
-  echo "Saved the database to ${file#../}. Copy it off this server."
+  echo "Saved the database to ${file#../}.$([ -n "$(dc --profile offsite ps -q --status running offsite)" ] || echo " Copy it off this server.")"
 }
 
+offsite=
+if [ -n "$(get BACKUP_BUCKET)" ]; then
+  offsite="BACKUP_BUCKET BACKUP_KEY_ID BACKUP_KEY_SECRET"
+  export COMPOSE_PROFILES=offsite
+fi
 bad=0
 no() { echo "  FIX  $1"; bad=1; }
 [ "$mode" = sandbox ] || [ "$mode" = live ] || { no "CASHFREE_MODE must be sandbox or live"; exit 1; }
+# Compose prefers the shell's variables, so give it exactly what is checked here
+export CASHFREE_MODE="$mode" SMS_RELAY_URL="$(get SMS_RELAY_URL)" SMS_RELAY_TOKEN="$(get SMS_RELAY_TOKEN)"
 if [ $save = 1 ]; then backup; exit; fi
 
+# Without an SMS service the sandbox shows sign-in codes on the screen
+sms="SMS_RELAY_URL SMS_RELAY_TOKEN"
+if [ "$mode" = sandbox ] && [ -z "$(get SMS_RELAY_URL)$(get SMS_RELAY_TOKEN)" ]; then sms=; fi
 echo "Checking prod/.env ($mode)"
-for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD ADMIN_TOKEN DOMAIN CASHFREE_ID CASHFREE_SECRET GOOGLE_SERVER_KEY SMS_RELAY_URL SMS_RELAY_TOKEN SUPPORT_EMAIL; do
+for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD MONGO_PASSWORD ADMIN_TOKEN DOMAIN TUNNEL_TOKEN CASHFREE_ID CASHFREE_SECRET GOOGLE_SERVER_KEY $sms COMPANY_CIN SUPPORT_EMAIL SUPPORT_PHONE $offsite; do
   value=$(get $key)
   if [ -z "$value" ]; then no "$key is empty"
   elif [[ $value =~ [[:space:]\"\'\$#] ]]; then no "$key contains a quote, space, \$ or #"
   fi
 done
-for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD ADMIN_TOKEN; do
+for key in MYSQL_PASSWORD MYSQL_ROOT_PASSWORD MONGO_PASSWORD ADMIN_TOKEN; do
   [[ $(get $key) =~ ^[A-Za-z0-9_-]{32,}$ ]] || no "$key needs at least 32 letters, digits, - or _"
 done
 [[ $(get DOMAIN) =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]] || no "DOMAIN must look like api.example.com, without https://"
-[[ $(get COMPANY_NAME) =~ ^[^\"\'\$#]+$ ]] || no "COMPANY_NAME is empty or contains a quote, \$ or #"
+for key in COMPANY_NAME COMPANY_ADDRESS GRIEVANCE_OFFICER; do
+  [[ $(get $key) =~ ^[^\"\'\$#]+$ ]] || no "$key is empty or contains a quote, \$ or #"
+done
+[[ $(get SUPPORT_PHONE) =~ ^\+91[0-9]{10}$ ]] || no "SUPPORT_PHONE must look like +919876543210"
+[[ $mode = live && $(get DOMAIN) == *.workers.dev ]] && no "Cashfree takes no real payments on workers.dev. Use your own domain"
 [[ $(get SUPPORT_EMAIL) == ?*@?*.?* ]] || no "SUPPORT_EMAIL must be an email address"
 [[ $(get SMS_PER_DAY) =~ ^[0-9]*$ ]] || no "SMS_PER_DAY must be a number"
-[[ $(get SMS_RELAY_URL) == https://* ]] || no "SMS_RELAY_URL must start with https://"
+[ -z "$sms" ] || [[ $(get SMS_RELAY_URL) == https://* ]] || no "SMS_RELAY_URL must start with https://"
 [ "$(git ls-files .env 2>/dev/null)" = "" ] || no "prod/.env is in git. Remove it and replace every secret in it"
 
 if [ $bad = 0 ]; then
@@ -67,22 +85,30 @@ if [ $bad = 0 ]; then
   host=sandbox.cashfree.com
   [ $mode = live ] && host=api.cashfree.com
   code=$(printf 'header = "x-client-id: %s"\nheader = "x-client-secret: %s"\n' "$(get CASHFREE_ID)" "$(get CASHFREE_SECRET)" |
-    curl -s -K - -m 15 -o /dev/null -w '%{http_code}' -H 'x-api-version: 2025-01-01' "https://$host/pg/links/rydkro-check" || true)
+    curl -s -K - -m 15 -o /dev/null -w '%{http_code}' -H 'x-api-version: 2025-01-01' "https://$host/pg/subscriptions/rydkro-check" || true)
   case $code in
     000) no "Cannot reach Cashfree" ;;
     401|403) no "Cashfree refused CASHFREE_ID and CASHFREE_SECRET for $mode" ;;
   esac
+  # -4 because the key allows the server's IPv4 address, and the API's container has no other
   for url in https://routes.googleapis.com/directions/v2:computeRoutes https://places.googleapis.com/v1/places:searchText; do
     reply=$(printf 'header = "X-Goog-Api-Key: %s"\n' "$(get GOOGLE_SERVER_KEY)" |
-      curl -s -K - -m 15 -H 'X-Goog-FieldMask: *' -H 'Content-Type: application/json' -d '{}' "$url" || true)
+      curl -4 -s -K - -m 15 -H 'X-Goog-FieldMask: *' -H 'Content-Type: application/json' -d '{}' "$url" || true)
     if [ -z "$reply" ]; then no "Cannot reach Google"
     elif [[ $reply =~ API_KEY_INVALID|PERMISSION_DENIED ]]; then no "Google refused GOOGLE_SERVER_KEY for ${url:8:6}. Check the key and that the API is enabled"
     fi
   done
-  getent hosts "$(get DOMAIN)" >/dev/null || no "$(get DOMAIN) does not point anywhere yet. Add its DNS record"
+  (umask 077; mkdir -p ../backups) # Docker would create it as root
+  docker network inspect rydkro-ota >/dev/null 2>&1 || docker network create rydkro-ota >/dev/null
+  if [ -n "$offsite" ] && ! dc run --rm -T offsite 'echo ok | aws s3 cp - "s3://$BUCKET/start-check.txt" && aws s3 ls "s3://$BUCKET" >/dev/null' </dev/null; then
+    no "Cannot write to the S3 bucket in BACKUP_BUCKET. Check its name, BACKUP_KEY_ID and BACKUP_KEY_SECRET"
+  fi
+  getent hosts "$(get DOMAIN)" >/dev/null || no "$(get DOMAIN) does not point anywhere yet. Set it up in Cloudflare"
 fi
 [ $bad = 0 ] || { echo "Not started."; exit 1; }
-echo "  Settings are good. SMS can only be proved by signing in."
+if [ -n "$sms" ]; then echo "  Settings are good. SMS can only be proved by signing in."
+else echo "  Settings are good. WARNING: no SMS service, so codes are shown on screen and anybody can sign in as any number. Use only test data."
+fi
 if [ $check = 1 ]; then exit; fi
 
 if [ $mode = live ] && [ $live = 0 ]; then echo "CASHFREE_MODE is live, so real money will move. Add --live to confirm."; exit 1; fi
@@ -91,13 +117,12 @@ if [ $mode = sandbox ] && [ -n "$(docker compose -p rydkro-live -f compose.yaml 
   echo "The live service runs on this server. Test sandbox somewhere else."
   exit 1
 fi
+image=rydkro-$mode-api # The name compose gives the api image it builds
+if [ $build = 0 ] && ! docker image inspect "$image:latest" >/dev/null 2>&1; then
+  echo "There is no image $image here. Send one first with a release (docs/Operations.md), or leave out --no-build."
+  exit 1
+fi
 if [ -n "$(dc ps -q --status running mysql)" ]; then backup; fi
-# Build first so a failed build leaves the running version alone
-dc build
-if [ $mode = live ]; then docker compose -p rydkro-sandbox -f compose.yaml down; fi
-(umask 077; mkdir -p ../backups) # Docker would create it as root
-dc up -d
-
 wait_for() { # url, tries
   for _ in $(seq "$2"); do
     curl -fs -m 3 "$1/api/status" 2>/dev/null | grep -q '"demo":false' && return
@@ -105,6 +130,28 @@ wait_for() { # url, tries
   done
   return 1
 }
-wait_for http://127.0.0.1:8787 60 || { dc logs --tail 20 api; echo "The API did not start."; exit 1; }
-wait_for "https://$(get DOMAIN)" 45 || { dc logs --tail 20 https; echo "Running, but https://$(get DOMAIN) does not answer. Open ports 80 and 443 and check DNS."; exit 1; }
+# Keep the running version to go back to, but only if it answers, so a broken one never replaces a good one
+running=$(dc ps -q --status running api)
+if [ -n "$running" ] && wait_for http://127.0.0.1:8787 3; then
+  docker tag "$(docker inspect -f '{{.Image}}' "$running")" "$image:previous"
+fi
+# Build first so a failed build leaves the running version alone
+if [ $build = 1 ]; then dc build
+else echo "Starting the image built at $(docker image inspect -f '{{.Created}}' "$image:latest")"; fi
+if [ $mode = live ]; then docker compose -p rydkro-sandbox -f compose.yaml --profile offsite down; fi
+# Without its profile, compose would leave a running copier alone after BACKUP_BUCKET is emptied
+[ -n "$offsite" ] || dc --profile offsite rm -sf offsite
+if ! dc up -d || ! wait_for http://127.0.0.1:8787 60; then
+  dc logs --tail 20 api || true
+  if ! docker image inspect "$image:previous" >/dev/null 2>&1; then
+    echo "The API did not start, and there is no earlier version to go back to, as on a first release."
+  elif docker tag "$image:previous" "$image:latest" && dc up -d --no-build api && wait_for http://127.0.0.1:8787 60; then
+    echo "The new version did not start, so the previous version is running again. The database was not touched."
+  else
+    dc logs --tail 20 api || true
+    echo "The new version did not start and going back failed too, so the API is not working. The database was not touched."
+  fi
+  exit 1
+fi
+wait_for "https://$(get DOMAIN)" 45 || { dc logs --tail 20 tunnel; echo "Running, but https://$(get DOMAIN) does not answer. Check the tunnel in Cloudflare."; exit 1; }
 echo "Rydkro ($mode) is running at https://$(get DOMAIN)"

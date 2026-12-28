@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from "react";
-import { Ask, clock } from "../src/data";
+import { Ask } from "../src/data";
 export default function Metrics({ ask }: { ask: Ask }) {
   const [data, set] = useState<{
     time: number;
-    groups: Record<string, number[]>;
+    groups: Record<"day" | "month", Record<string, number[]>>;
   }>();
   useEffect(() => {
     let on = true;
@@ -16,34 +16,38 @@ export default function Metrics({ ask }: { ask: Ask }) {
       }
     }
     load();
-    const h = setInterval(load, 5000);
+    const h = setInterval(load, 15000);
     return () => {
       on = false;
       clearInterval(h);
     };
   }, [ask]);
   if (!data) return null;
-  const g = data.groups;
   return (
     <section
       style={{
         marginBottom: 18,
         padding: "16px 22px",
-        display: "flex",
+        display: "grid",
+        gridTemplateColumns: "repeat(6, auto)",
         gap: 15,
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: "space-between",
+        overflowX: "auto",
         fontSize: 14,
       }}
     >
-      <strong>Last 24 hours · Test activity</strong>
-      <span>{g["trip.completed"]?.[0] ?? 0} completed</span>
-      <span>{g["trip.cancelled"]?.[0] ?? 0} cancelled</span>
-      <span>₹{g["fare.settling"]?.[1] ?? 0} awaiting settlement</span>
-      <span>₹{g["fare.settled"]?.[1] ?? 0} settled</span>
-      <span>₹{g["fare.cash"]?.[1] ?? 0} cash</span>
-      <small>{clock(data.time)} IST</small>
+      {(["day", "month"] as const).map((span) => {
+        const g = data.groups[span];
+        return (
+          <React.Fragment key={span}>
+            <strong>Last {span === "day" ? "24 hours" : "30 days"}</strong>
+            <span>{g["trip.completed"]?.[0] ?? 0} completed</span>
+            <span>{g["trip.cancelled"]?.[0] ?? 0} cancelled</span>
+            <span>{g["trip.unmatched"]?.[0] ?? 0} without a rider</span>
+            <span>₹{g["fare.paid"]?.[1] ?? 0} fares paid</span>
+            <span>₹{g["pass.paid"]?.[1] ?? 0} passes</span>
+          </React.Fragment>
+        );
+      })}
     </section>
   );
 }

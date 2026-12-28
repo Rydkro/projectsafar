@@ -18,6 +18,7 @@ import {
 } from "../src/Icons";
 import Zones from "./Zones";
 import Metrics from "./Metrics";
+import Live from "./Live";
 import Avatar from "../src/Avatar";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -30,6 +31,8 @@ import {
   clock,
   active,
   km,
+  OFFLINE,
+  SLOW,
 } from "../src/data";
 import { Vehicle, RoadArt } from "../src/Art";
 const tabs = [
@@ -96,13 +99,13 @@ function Config({ b, save }: { b: Board; save: Ask }) {
       <section>
         <h2>Rider offers</h2>
         <p>
-          New approvals get one trial. Existing passes keep their original
-          dates.
+          New approvals get one trial. Riders with auto-pay keep the price they
+          approved. A new price applies to everyone who starts later.
         </p>
         <div className="fields">
           {num("trial", "Free trial · days", 0, 365)}
-          {num("price", "Pass price · ₹", 1, 100000)}
-          {num("days", "Pass length · days", 1, 365)}
+          {num("price", "Pass price · ₹", 1, 15000)}
+          {num("days", "Pass length · days", 7, 365)}
         </div>
       </section>
       <section>
@@ -164,6 +167,18 @@ function Config({ b, save }: { b: Board; save: Ask }) {
           ))}
         </div>
         <label>
+          WhatsApp help number
+          <input
+            inputMode="numeric"
+            pattern="[6-9]\d{9}"
+            title="Ten digits, starting with 6, 7, 8 or 9"
+            maxLength={10}
+            value={a.help}
+            placeholder="10 digits. Empty shows the support email"
+            onChange={(e) => form({ ...a, help: e.target.value })}
+          />
+        </label>
+        <label>
           Customer and rider notice
           <input
             maxLength={120}
@@ -195,7 +210,6 @@ function RiderForm({
 }) {
   const [kind, set] = useState(u.vehicle || "Bike"),
     [plate, edit] = useState(u.plate),
-    [vendor, link] = useState(u.vendor),
     [reason, explain] = useState("");
   return (
     <form
@@ -207,7 +221,6 @@ function RiderForm({
           id: u.id,
           approved: true,
           plate,
-          vendor,
           vehicle: kind,
         });
       }}
@@ -249,24 +262,18 @@ function RiderForm({
         <input
           placeholder="HR 20 XX 1234"
           required
-          minLength={5}
+          maxLength={20}
           value={plate}
           onChange={(e) => edit(e.target.value)}
         />
       </label>
-      {!demo && (
-        <label>
-          Cashfree vendor ID
-          <input
-            value={vendor}
-            required
-            onChange={(e) => link(e.target.value)}
-          />
-        </label>
-      )}
+      <p>
+        UPI ID <b>{u.upi || "missing, only cash"}</b> · Auto-pay{" "}
+        <b>{u.autopay ? "on" : "off"}</b>
+      </p>
       <label className="verify">
-        <input required type="checkbox" />I checked the licence, registration,
-        insurance and vendor identity.
+        <input required type="checkbox" />I checked the licence, registration
+        and insurance.
       </label>
       <button className="primary">
         {u.approved ? "Save rider" : "Approve rider"}
@@ -277,7 +284,7 @@ function RiderForm({
           type="button"
           onClick={() => save({ op: "grant", id: u.id, approved: false })}
         >
-          Suspend rider access
+          Suspend rider access and auto-pay
         </button>
       )}
       {u.applied > 0 && (
@@ -360,6 +367,8 @@ function Broadcast({
     </form>
   );
 }
+/** Riders are rated by customers, and customers by riders */
+const score = (u: User) => (u.approved ? u.rating : u.guestRating);
 export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
   const [b, set] = useState<Board>(),
     [tab, choose] = useState(0),
@@ -368,22 +377,41 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
     [user, edit] = useState<User>(),
     [ride, detail] = useState(""),
     [filter, apply] = useState(""),
-    [waiting, wait] = useState(false);
-  const lost = useRef("");
+    [waiting, wait] = useState(false),
+    [stale, late] = useState(false);
+  const lost = useRef(""),
+    known = useRef<{ version?: number; hour?: number }>({}),
+    busy = useRef(false);
   async function sync() {
+    if (busy.current) return;
+    busy.current = true;
     try {
-      set(await ask({ op: "snapshot" }));
+      const v = await ask({ op: "snapshot", ...known.current });
+      if (v.unchanged) set((b) => b && { ...b, now: v.now });
+      else {
+        known.current = {
+          version: v.version,
+          hour: Math.floor((v.now + 19800) / 3600),
+        };
+        set(v);
+      }
+      late(false);
       const old = lost.current;
       lost.current = "";
       if (old) notice((m) => (m === old ? "" : m));
     } catch (e: any) {
-      lost.current = e.message;
-      notice(e.message);
+      if (e.message === OFFLINE || e.message === SLOW) late(true);
+      else {
+        lost.current = e.message;
+        notice(e.message);
+      }
+    } finally {
+      busy.current = false;
     }
   }
   useEffect(() => {
     sync();
-    const h = setInterval(sync, demo ? 1500 : 10000);
+    const h = setInterval(() => document.hidden || sync(), demo ? 1500 : 4000);
     return () => clearInterval(h);
   }, []);
   useEffect(() => {
@@ -408,6 +436,8 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
     wait(true);
     try {
       const reply = await ask(v);
+      // A refresh that is already on its way may not have the change yet
+      busy.current = false;
       await sync();
       edit(undefined);
       detail("");
@@ -427,7 +457,29 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
       wait(false);
     }
   };
-  if (!b) return <div className="loading">{msg || "Loading operations…"}</div>;
+  if (!b)
+    return msg || stale ? (
+      <div className="loading">
+        {msg || "No internet. We keep trying by ourselves."}
+      </div>
+    ) : (
+      <main aria-busy="true" aria-label="Loading">
+        <aside>
+          {tabs.map(([t]) => (
+            <i key={t} className="shimmer" style={{ height: 42 }} />
+          ))}
+        </aside>
+        <article>
+          <i className="shimmer" style={{ height: 48, width: "34%" }} />
+          <div className="stats">
+            {[0, 1, 2, 3].map((i) => (
+              <i key={i} className="shimmer" style={{ height: 118 }} />
+            ))}
+          </div>
+          <i className="shimmer" style={{ height: 320 }} />
+        </article>
+      </main>
+    );
   const users = b.users,
     rides = b.rides,
     tx = b.payments,
@@ -439,15 +491,27 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
     users.find((x) => x.id === id)?.name ||
     (id ? "Deleted account" : "Unassigned");
   const live = users.filter((u) => u.online),
-    sums = (fare: boolean) =>
-      tx
-        .filter((x) => x.paid && !!x.ride === fare)
-        .reduce((s, t) => s + t.amount, 0);
+    sums = b.totals!;
   const stats = [
-    ["Active rides", rides.filter(active).length, Route],
-    ["Online riders", live.length, Scooter],
-    ["Fares collected", "₹" + sums(true), Banknote],
-    ["Pass revenue", "₹" + sums(false), Wallet],
+    ["Rides now", rides.filter(active).length, "", Route],
+    [
+      "Online riders",
+      live.length,
+      `${users.filter((u) => u.approved).length} approved`,
+      Scooter,
+    ],
+    [
+      "Fares today",
+      "₹" + sums.fares[1],
+      `₹${sums.fares[0]} ever, paid to riders`,
+      Banknote,
+    ],
+    [
+      "Pass income today",
+      "₹" + sums.passes[1],
+      `₹${sums.passes[0]} ever · ${sums.autopay} on auto-pay`,
+      Wallet,
+    ],
   ] as const;
   const matches = (...v: string[]) =>
     v.join(" ").toLowerCase().includes(needle.trim().toLowerCase());
@@ -462,13 +526,14 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
         r.to.label,
         r.status,
         r.issue,
+        r.parcel ? "parcel" : "",
       ) &&
       (!filter || r.status === filter),
   );
   const current = rides.find((r) => r.id === ride);
   const list = tx.filter(
     (p) =>
-      matches(p.id, p.ride, riderName(p.user), p.utr, p.order, p.state) &&
+      matches(p.id, p.ride, riderName(p.user), p.order, p.state) &&
       (!filter || p.user === filter),
   );
   const people = users
@@ -509,21 +574,26 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
             <small>{demo ? "DEMO WORKSPACE" : "OPERATIONS"}</small>
             <h1>{tab ? tabs[tab][0] : "Ride overview"}</h1>
           </div>
-          <button className="refresh" onClick={sync}>
+          <button
+            className={"refresh" + (stale ? " danger" : "")}
+            onClick={sync}
+          >
             <RefreshCw color="currentColor" size={15} />
+            {stale ? "No connection · last update " : "Live · "}
             {clock(b.now)} IST
           </button>
         </div>
         {tab === 0 && (
           <>
             <div className="stats">
-              {stats.map(([label, n, Icon], i) => (
+              {stats.map(([label, n, more, Icon], i) => (
                 <button key={label} onClick={() => nav([1, 2, 3, 3][i])}>
                   <span>
                     <Icon color="currentColor" size={17} />
                     {label}
                   </span>
                   <strong>{n}</strong>
+                  {more && <small>{more}</small>}
                   {!i && (
                     <div className="art">
                       <RoadArt />
@@ -532,7 +602,12 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                 </button>
               ))}
             </div>
-            {demo && <Metrics ask={ask} />}
+            <Live b={b} open={detail} />
+            <p className="today">
+              Today: {sums.today.completed} completed · {sums.today.cancelled}{" "}
+              cancelled · {sums.today.unmatched} without a rider
+            </p>
+            <Metrics ask={ask} />
             <div className="summary">
               <section>
                 <div className="row">
@@ -683,7 +758,7 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                                 gap: 10,
                               }}
                             >
-                              {demo && <Avatar id={u.id} />}
+                              {demo && <Avatar />}
                               <div>
                                 {u.name}
                                 <span>{u.phone}</span>
@@ -708,14 +783,18 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                             <span>{u.plate}</span>
                           </td>
                           <td>
-                            {u.rating.count ? u.rating.stars.toFixed(1) : "—"}
-                            {u.rating.count > 0 && (
-                              <span>{u.rating.count} ratings</span>
+                            {score(u).count ? score(u).stars.toFixed(1) : "—"}
+                            {score(u).count > 0 && (
+                              <span>{score(u).count} ratings</span>
                             )}
                           </td>
                           <td>
                             {u.until ? date(u.until) : "—"}
-                            {u.until > 0 && <span>{clock(u.until)} IST</span>}
+                            {u.until > 0 && (
+                              <span>
+                                {u.autopay ? "Auto-pay on" : clock(u.until)}
+                              </span>
+                            )}
                           </td>
                           <td>
                             <button onClick={() => edit(u)}>
@@ -747,16 +826,10 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                           <td>
                             <Tag v={p.state} />
                           </td>
+                          <td>{p.order || "—"}</td>
                           <td>
-                            {p.utr || p.order || "—"}
-                            {!!p.extra?.length && (
-                              <span>
-                                Paid twice · refund {p.extra.join(", ")}
-                              </span>
-                            )}
-                          </td>
-                          <td>
-                            {p.ride && p.state === "pending" && (
+                            {p.ride &&
+                            ["pending", "unpaid"].includes(p.state) ? (
                               <button
                                 onClick={() =>
                                   confirm(
@@ -766,22 +839,11 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                               >
                                 Waive
                               </button>
-                            )}
-                            {demo ? (
-                              p.state === "settling" ? (
-                                <button
-                                  onClick={() => save({ op: "bank", id: p.id })}
-                                >
-                                  Simulate settlement
-                                </button>
-                              ) : (
-                                "—"
-                              )
-                            ) : !p.paid || p.state === "settling" ? (
+                            ) : !demo && p.sub && p.state === "pending" ? (
                               <button
                                 onClick={() => save({ op: "verify", id: p.id })}
                               >
-                                Reconcile
+                                Check
                               </button>
                             ) : (
                               "—"
@@ -797,7 +859,10 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                         <tr key={r.id}>
                           <td>
                             #{r.id.slice(-6)}
-                            <span>{clock(r.created)}</span>
+                            <span>
+                              {clock(r.created)}
+                              {r.parcel && " · Parcel"}
+                            </span>
                           </td>
                           <td>{r.passenger}</td>
                           <td>{riderName(r.rider)}</td>
@@ -853,14 +918,19 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
               current && (
                 <section className="drawer">
                   <div className="row">
-                    <h2>Ride #{current.id.slice(-6)}</h2>
+                    <h2>
+                      {current.parcel ? "Parcel" : "Ride"} #
+                      {current.id.slice(-6)}
+                    </h2>
                     <button onClick={() => detail("")}>
                       <X size={18} color="currentColor" />
                     </button>
                   </div>
                   <Tag v={current.status} />
                   <h2>
-                    {current.from.label} → {current.to.label}
+                    {[current.from, ...current.via, current.to]
+                      .map((p) => p.label)
+                      .join(" → ")}
                   </h2>
                   <p>
                     {km(current.fare)} · ₹{current.fare.amount} ·{" "}
@@ -876,6 +946,11 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                   <p>
                     {current.passenger} · {riderName(current.rider)}
                   </p>
+                  {current.receiver && (
+                    <p>
+                      Parcel receiver <b>{current.receiver}</b>
+                    </p>
+                  )}
                   {current.issue && <p>{current.issue}</p>}
                   {current.issue && !current.resolved && (
                     <form
@@ -913,9 +988,12 @@ export default function Admin({ ask, demo }: { ask: Ask; demo: boolean }) {
                       <input
                         name="reason"
                         required
+                        maxLength={250}
                         placeholder="Cancellation reason"
                       />
-                      <button className="danger">Cancel ride</button>
+                      <button className="danger">
+                        Cancel {current.parcel ? "parcel" : "ride"}
+                      </button>
                     </form>
                   )}
                   {current.status === "started" && (

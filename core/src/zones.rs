@@ -15,6 +15,9 @@ pub struct Zone {
     pub radius: f64,
     pub enabled: bool,
     pub prices: [[i64; 3]; 3],
+    /// Per km for a parcel by bike, auto and cab
+    #[serde(default)]
+    pub parcel: [i64; 3],
     pub periods: Vec<Period>,
 }
 impl Zone {
@@ -27,6 +30,7 @@ impl Zone {
             radius: 8.,
             enabled: true,
             prices: [[12, 120, 800], [18, 180, 1200], [26, 300, 2000]],
+            parcel: [15, 22, 32],
             periods: vec![],
         }
     }
@@ -34,8 +38,9 @@ impl Zone {
         check(
             !self.name.trim().is_empty()
                 && self.name.chars().count() <= 80
-                && self.lat.abs() <= 90.
-                && self.lng.abs() <= 180.
+                // India. Swapped numbers would make a zone that never serves anyone
+                && (6. ..=38.).contains(&self.lat)
+                && (68. ..=98.).contains(&self.lng)
                 && (0.1..=250.).contains(&self.radius),
             "Check zone name, centre and radius",
         )?;
@@ -44,6 +49,10 @@ impl Zone {
                 (1..=500).contains(km) && (1..=10000).contains(h) && (1..=100000).contains(d)
             }),
             "Check the three price columns",
+        )?;
+        check(
+            (0..3).all(|k| (self.prices[k][0]..=500).contains(&self.parcel[k])),
+            "A parcel must cost at least as much per km as a ride, up to ₹500",
         )?;
         check(self.periods.len() <= 168, "Too many price windows")?;
         let mut used = [0u32; 7];
@@ -64,7 +73,7 @@ impl Zone {
         }
         Ok(())
     }
-    pub(super) fn rate(&self, kind: &str, unit: &str, t: i64) -> i64 {
+    pub(super) fn rate(&self, kind: &str, unit: &str, parcel: bool, t: i64) -> i64 {
         let k = match kind {
             "Bike" => 0,
             "Auto" => 1,
@@ -73,15 +82,18 @@ impl Zone {
         let local = t + 19800;
         let day = (local.div_euclid(86400) + 3).rem_euclid(7) as usize;
         let hour = (local.rem_euclid(86400) / 3600) as usize;
+        let km = self
+            .periods
+            .iter()
+            .find(|p| p.day == day && p.start <= hour && hour < p.end)
+            .map(|p| p.rates[k])
+            .unwrap_or(self.prices[k][0]);
         match unit {
             "hour" => self.prices[k][1],
             "day" => self.prices[k][2],
-            _ => self
-                .periods
-                .iter()
-                .find(|p| p.day == day && p.start <= hour && hour < p.end)
-                .map(|p| p.rates[k])
-                .unwrap_or(self.prices[k][0]),
+            // In a time window a parcel costs the same extra as at other times
+            _ if parcel => (km + self.parcel[k] - self.prices[k][0]).min(500),
+            _ => km,
         }
     }
 }

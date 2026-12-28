@@ -33,7 +33,7 @@
   gap: 12px;
   align-items: center;
   margin-top: 20px;
-  grid-template-columns: 1.2fr repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1.2fr repeat(4, minmax(0, 1fr));
 }
 .zvehicle {
   font: 15px Heavy;
@@ -76,6 +76,10 @@
     gap: 8px;
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+  /* Five columns would cut off the prices */
+  .zgrid small:first-child {
+    display: none;
+  }
   .zgrid input,
   .zperiod input,
   .zperiod select {
@@ -86,6 +90,7 @@
   }
   .zvehicle {
     font-size: 13px;
+    grid-column: 1 / -1;
   }
   .zones .row button {
     padding: 9px 12px;

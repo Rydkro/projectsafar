@@ -8,6 +8,8 @@ services:
   mysql:
     <<: *service
     image: mysql:8.4
+    # Fits a 1 GB server: about 250 MB instead of 490. The API keeps the rides in memory, so a small cache is enough
+    command: ["--performance-schema=OFF", "--innodb-buffer-pool-size=64M", "--mysqlx=OFF", "--skip-log-bin"]
     environment:
       MYSQL_DATABASE: rydkro
       MYSQL_USER: rydkro
@@ -21,6 +23,16 @@ services:
       interval: 5s
       timeout: 3s
       retries: 25
+  # Rider locations and figures. MongoDB deletes them after 30 days, so they are in no backup
+  mongo:
+    <<: *service
+    image: mongo:8
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: rydkro
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Set MONGO_PASSWORD}
+    volumes:
+      - temp:/data/db
   # Saves the database to backups/ every day. The name is the day of the month, so each file lasts a month or two.
   backup:
     <<: *service
@@ -42,13 +54,44 @@ services:
         set -o pipefail
         umask 077
         while :; do
-          if mysqldump -hmysql -uroot --single-transaction rydkro | gzip > "/backups/$$MODE-daily.part"; then
-            mv "/backups/$$MODE-daily.part" "/backups/$$MODE-day-$$(date +%d).sql.gz"
+          if mysqldump -hmysql -uroot --single-transaction rydkro | gzip > "/backups/$$MODE-daily.part" &&
+            mv "/backups/$$MODE-daily.part" "/backups/$$MODE-day-$$(date +%d).sql.gz"; then
+            # /api/status/backup reads this. On a first start the API may still have to create the table
+            at=$$(date +%s)
+            for _ in 1 2 3 4 5; do
+              mysql -hmysql -uroot rydkro -e "REPLACE INTO settings(id,body) VALUES(2,CAST($$at AS JSON))" && break
+              echo "The backup is saved, but its time could not be noted in the database."
+              sleep 1m
+            done
             sleep 1d
           else
             echo "The backup failed. Trying again in 10 minutes."
             sleep 10m
           fi
+        done
+  # Copies the daily backups to S3, so losing the server does not lose them. prod/start.sh turns it on when BACKUP_BUCKET is set.
+  # It never deletes: a file's name comes back after a month or two and replaces the old one
+  offsite:
+    <<: *service
+    image: amazon/aws-cli:2.44.8
+    profiles: [offsite]
+    init: true
+    user: ${BACKUP_USER:-0}
+    environment:
+      AWS_ACCESS_KEY_ID: ${BACKUP_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_KEY_SECRET:-}
+      AWS_REGION: ap-south-1
+      BUCKET: ${BACKUP_BUCKET:-}
+      MODE: ${CASHFREE_MODE:-sandbox}
+    volumes:
+      - ../backups:/backups:ro
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        while :; do
+          aws s3 sync /backups "s3://$$BUCKET" --exclude '*' --include "$$MODE-day-*.sql.gz" --include ota.sql.gz --no-progress ||
+            echo "Copying the backups to S3 failed. Trying again in 10 minutes."
+          sleep 10m
         done
   api:
     <<: *service
@@ -56,6 +99,8 @@ services:
       context: ..
       dockerfile: prod/Dockerfile
     init: true
+    # The server lets open requests and payments finish for up to 28 s
+    stop_grace_period: 35s
     depends_on:
       mysql:
         condition: service_healthy
@@ -63,32 +108,41 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       DATABASE_URL: mysql://rydkro:${MYSQL_PASSWORD}@mysql:3306/rydkro
+      MONGO_URL: mongodb://rydkro:${MONGO_PASSWORD}@mongo:27017/rydkro?authSource=admin
       ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN}
-      # Safe because the https service below is the only way in and it sets X-Forwarded-For itself
+      # Safe because the tunnel below is the only way in and Cloudflare adds the caller's address last
       TRUST_PROXY: "1"
       CASHFREE_MODE: ${CASHFREE_MODE:-sandbox}
       CASHFREE_ID: ${CASHFREE_ID:?Set CASHFREE_ID}
       CASHFREE_SECRET: ${CASHFREE_SECRET:?Set CASHFREE_SECRET}
-      CASHFREE_NOTIFY_URL: https://${DOMAIN:?Set DOMAIN}/api/cashfree
+      SITE_URL: https://${DOMAIN:?Set DOMAIN}
       GOOGLE_SERVER_KEY: ${GOOGLE_SERVER_KEY:?Set GOOGLE_SERVER_KEY}
-      SMS_RELAY_URL: ${SMS_RELAY_URL:?Set SMS_RELAY_URL}
-      SMS_RELAY_TOKEN: ${SMS_RELAY_TOKEN:?Set SMS_RELAY_TOKEN}
+      # Empty shows sign-in codes on the screen. The API refuses that in live mode
+      SMS_RELAY_URL: ${SMS_RELAY_URL:-}
+      SMS_RELAY_TOKEN: ${SMS_RELAY_TOKEN:-}
       SMS_PER_DAY: ${SMS_PER_DAY:-2000}
       COMPANY_NAME: ${COMPANY_NAME:?Set COMPANY_NAME}
+      COMPANY_ADDRESS: ${COMPANY_ADDRESS:?Set COMPANY_ADDRESS}
+      COMPANY_CIN: ${COMPANY_CIN:?Set COMPANY_CIN}
+      GRIEVANCE_OFFICER: ${GRIEVANCE_OFFICER:?Set GRIEVANCE_OFFICER}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:?Set SUPPORT_EMAIL}
+      SUPPORT_PHONE: ${SUPPORT_PHONE:?Set SUPPORT_PHONE}
       EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
       TZ: Asia/Kolkata
-  https:
+  # The only way in from the internet. It calls out to Cloudflare, so the server needs no open ports or certificates
+  tunnel:
     <<: *service
-    image: caddy:2
-    command: caddy reverse-proxy --from ${DOMAIN} --to api:8787
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    command: tunnel --no-autoupdate run
+    networks: [default, rydkro-ota]
     depends_on:
       - api
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - certificates:/data
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN}
+networks:
+  # Made by prod/start.sh. The tunnel reaches the update server of prod/ota.yaml through it
+  rydkro-ota:
+    external: true
 volumes:
   db:
-  certificates:
+  temp:

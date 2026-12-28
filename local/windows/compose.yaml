@@ -17,23 +17,8 @@ services:
       retries: 40
     networks: [private]
   mongo:
-    image: mongo:7
+    image: mongo:8
     command: ["mongod","--bind_ip_all","--wiredTigerCacheSizeGB","0.25"]
-    networks: [private]
-  analytics:
-    build: .
-    environment:
-      MYSQL_HOST: mysql
-      MYSQL_PORT: "3306"
-      MYSQL_USER: rydkro
-      MYSQL_PASSWORD: ${DEMO_PASSWORD}
-      MONGO_URL: mongodb://mongo:27017
-      BIND_HOST: 0.0.0.0
-    depends_on:
-      mysql:
-        condition: service_healthy
-      mongo:
-        condition: service_started
     networks: [private]
   server:
     build:
@@ -42,8 +27,8 @@ services:
     environment:
       DEMO: "1"
       DEMO_DATABASE_URL: mysql://rydkro:${DEMO_PASSWORD}@mysql:3306/rydkro_demo
-      LOCAL_METRICS_URL: http://analytics:8790/metrics
-      NO_PROXY: mysql,mongo,analytics,localhost,127.0.0.1
+      MONGO_URL: mongodb://mongo:27017/rydkro_temp
+      NO_PROXY: mysql,mongo,localhost,127.0.0.1
     ports: ["127.0.0.1:8787:8787"]
     depends_on:
       mysql:

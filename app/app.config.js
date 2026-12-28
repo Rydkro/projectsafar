@@ -1,5 +1,52 @@
-// A store build without these would install fine and then never connect or show a map
+const { createHash } = require("node:crypto");
+const { existsSync, readFileSync, readdirSync, statSync } = require("node:fs");
+const { join } = require("node:path");
+
+// The app's ID on our update server, as prod/ota.sh setup prints it
+const otaApp = "79a5e2eb-821b-4947-bac2-6d9e8dcfb974";
+const certificate = "./certs/ota.pem";
+const hasCertificate = existsSync(join(__dirname, certificate));
+
+// Names what is built into the app, so an update only reaches phones that can run it. GitHub, Expo and a PC must
+// all get the same value. So it uses files in git only, without line endings, and not Expo's own fingerprint,
+// which changes with keys in the environment.
+function runtime() {
+  const read = (file) =>
+    readFileSync(join(__dirname, file), "latin1").replaceAll("\r", "");
+  const packages = Object.entries(
+    JSON.parse(read("package-lock.json")).packages,
+  )
+    .filter(([path, { dev }]) => path && !dev)
+    .map(([path, { version }]) => path.split("node_modules/").pop() + version);
+  const inside = (folder) =>
+    existsSync(join(__dirname, folder))
+      ? readdirSync(join(__dirname, folder), { recursive: true })
+          .map((file) => folder + "/" + file.replaceAll("\\", "/"))
+          // Made by builds
+          .filter((file) => !/\/(build|\.gradle|\.cxx)(\/|$)/.test(file))
+      : [];
+  const named = read("app.config.js").matchAll(/"\.\/([^"]+)"/g);
+  const files = [
+    ...[...named].map((match) => match[1]),
+    ...inside("modules"),
+    ...inside("patches"),
+    ...inside("plugins"),
+  ].filter((file) =>
+    statSync(join(__dirname, file), { throwIfNoEntry: false })?.isFile(),
+  );
+  const { expo } = JSON.parse(read("package.json"));
+  const hash = createHash("sha256")
+    .update(packages.sort().join("\n"))
+    .update(JSON.stringify(expo?.autolinking ?? null));
+  for (const file of ["app.config.js", ...files.sort()])
+    hash.update(`\n${file}\n${read(file)}`, "latin1");
+  return hash.digest("hex").slice(0, 12);
+}
+
+// A store build without these would install fine and then never connect, show a map or update
 if (process.env.EAS_BUILD_PROFILE) {
+  if (!hasCertificate)
+    throw Error("app/certs/ota.pem is missing. prod/ota.sh setup makes it");
   if (!process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
     throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
   if (!process.env.GOOGLE_ANDROID_KEY && !process.env.GOOGLE_IOS_KEY)
@@ -13,10 +60,36 @@ module.exports = {
   scheme: "rydkro",
   userInterfaceStyle: "light",
   icon: "./assets/icon.png",
-  extra: { eas: { projectId: process.env.EXPO_PUBLIC_PROJECT_ID } },
+  runtimeVersion: runtime(),
+  // Asks for an update when the app opens and starts it at the next opening, so it never interrupts a ride
+  updates: {
+    url: process.env.OTA_URL || "https://rydkroupdates.villkro.in/manifest",
+    // Or a local build would replace itself with the released app
+    enabled: !!(process.env.EAS_BUILD_PROFILE || process.env.OTA_URL),
+    requestHeaders: {
+      "expo-channel-name": process.env.RELEASE_CHANNEL || "internal",
+      "expo-app-id": otaApp,
+    },
+    ...(hasCertificate && {
+      codeSigningCertificate: certificate,
+      codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+    }),
+  },
+  extra: {
+    eas: { projectId: "d632fd98-309a-4ead-a27f-8a471489040b" },
+    // Google Maps closes the app when its key is missing, so a local build without one draws the map itself
+    maps: {
+      android: !!process.env.GOOGLE_ANDROID_KEY,
+      ios: !!process.env.GOOGLE_IOS_KEY,
+    },
+  },
+  // GOOGLE_ANDROID_KEY and GOOGLE_SERVICES_FILE are built in, and a change of them on Expo does not start a build.
+  // Raise version above, or phones keep the old values
   android: {
     googleServicesFile: process.env.GOOGLE_SERVICES_FILE || undefined,
     package: "in.rydkro.app",
+    // Behind every screen. Seen only while the app opens, when white would flash before the dark splash
+    backgroundColor: "#000000",
     adaptiveIcon: {
       foregroundImage: "./assets/adaptive-icon.png",
       backgroundColor: "#000000",
@@ -25,13 +98,25 @@ module.exports = {
   },
   ios: {
     bundleIdentifier: "in.rydkro.app",
-    config: { googleMapsApiKey: process.env.GOOGLE_IOS_KEY || "" },
+    config: {
+      googleMapsApiKey: process.env.GOOGLE_IOS_KEY || "",
+      // Only normal https, so Apple needs no export papers
+      usesNonExemptEncryption: false,
+    },
     infoPlist: {
       NSLocalNetworkUsageDescription:
         "Connect to your ride server during local testing.",
     },
   },
   plugins: [
+    [
+      "expo-splash-screen",
+      // Empty: the logo appears in Launch.tsx, and without a picture Android would show the app icon
+      {
+        image: "./assets/splash.png",
+        backgroundColor: "#000000",
+      },
+    ],
     [
       "expo-notifications",
       {

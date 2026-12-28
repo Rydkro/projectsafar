@@ -1,30 +1,31 @@
 import React from "react";
-import { Image } from "react-native";
-import rider from "./fixtures/Aman.png";
-import customer from "./fixtures/Yash.png";
-import cab from "./fixtures/Meera.png";
-import auto from "./fixtures/Karan.png";
-import ravi from "./fixtures/Ravi.png";
-const pics: Record<string, string | number> = {
-  rider,
-  customer,
-  cab,
-  auto,
-  new: ravi,
-  second: ravi,
-};
+import { View } from "react-native";
+import { ink } from "./Art";
+import { T } from "./UI";
+/** The first letter of the name */
 export default function Avatar({
-  id,
-  size = 38,
+  name,
+  size = 46,
 }: {
-  id: string;
+  name?: string;
   size?: number;
 }) {
-  const img = pics[id] || customer;
   return (
-    <Image
-      source={typeof img === "string" ? { uri: img } : img}
-      style={{ width: size, height: size, borderRadius: size / 2 }}
-    />
+    <View
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: ink,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <T n={Math.round(size * 0.42)} b={800} c="white">
+        {[...(name || "?").trim()][0].toUpperCase()}
+      </T>
+    </View>
   );
 }

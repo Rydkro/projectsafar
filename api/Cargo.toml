@@ -18,3 +18,4 @@ tower-http={version="0.6",features=["fs"]}
 rydkro-core={path="../core"}
 mysql={version="26",default-features=false,features=["minimal-rust","rustls-tls-ring"]}
 chrono="0.4"
+mongodb="3"

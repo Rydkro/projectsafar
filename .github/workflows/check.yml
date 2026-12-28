@@ -1,31 +1,116 @@
+# Tests every change. On main it then releases: the server, the testers' phones and, once approved, the stores.
+# docs/Operations.md lists the settings on GitHub. Without them it only tests. The logs are public.
 name: Check
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.ref }}
-  cancel-in-progress: true
+  # On main each run has its own group, or one that waits for approval would hold up all later ones
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    shell: bash # Unlike the default, this stops when the first part of a pipe fails
 jobs:
   tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:8
+        ports: ["127.0.0.1:27029:27017"]
+    env:
+      TEST_MONGO_URL: mongodb://127.0.0.1:27029/rydkro_test
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
             api/target
             core/target
           key: rust-${{ hashFiles('api/Cargo.lock', 'core/Cargo.lock') }}
-      - run: pip install playwright && python3 -m playwright install --with-deps chromium
+      - run: pip install playwright==1.66.1 && python3 -m playwright install --with-deps chromium
+      - run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
       - run: npm run test:local
   containers:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - *checkout
       - run: bash tests/containers.sh
+      # The server gets exactly the image that was tested
+      - if: github.event_name != 'pull_request'
+        run: docker save rydkro-test-api:latest | gzip > image.tar.gz
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+  server:
+    needs: [tests, containers]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.SERVER_MODE != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: server
+    steps:
+      - &newest
+        name: Stop if main has moved on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          [ "$newest" = "$GITHUB_SHA" ] || { echo "::error::main has moved on to $newest, so this older version is not released"; exit 1; }
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: image
+      - name: Deploy
+        env:
+          MODE: ${{ vars.SERVER_MODE }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
+        run: bash .github/server.sh "deploy $GITHUB_SHA $MODE" < image.tar.gz
+      - name: The API answers from outside
+        env:
+          API_HOST: ${{ vars.API_HOST || 'rydkroapi.villkro.in' }}
+        run: curl -fsS -m 10 --retry 10 --retry-delay 6 --retry-all-errors -o /dev/null "https://$API_HOST/api/status"
+  testers:
+    needs: server
+    if: vars.APP_RELEASES == 'on'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: testers
+    steps:
+      - *newest
+      - *checkout
+      - &packages
+        run: npm --prefix app ci --no-audit --no-fund
+      - run: bash .github/release.sh preview internal
+        env: &tokens
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EOO_TOKEN: ${{ secrets.EOO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+  # Waits until a reviewer of the environment approves it
+  stores:
+    needs: testers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    environment: production
+    steps:
+      - *newest
+      - *checkout
+      - *packages
+      - run: bash .github/release.sh production production 10
+        env: *tokens

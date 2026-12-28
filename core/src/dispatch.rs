@@ -28,9 +28,8 @@ impl Board {
     }
     pub(super) fn wave(&mut self, i: usize, t: i64, advance: bool) {
         let r = &mut self.rides[i];
-        for (uid, _) in r.offers.drain(..) {
-            r.declined.push(uid)
-        }
+        let gone = std::mem::take(&mut r.offers);
+        r.declined.extend(gone.into_iter().map(|(uid, _)| uid));
         if advance {
             r.stage += 1;
         }
@@ -69,19 +68,26 @@ impl Board {
             (u.approved && u.until > 0 && u.until <= t && u.reminded != u.until)
                 || (u.online && !Self::listed(u, t))
         }) || self.quotes.iter().any(|q| q.expires <= t)
-            || self.rides.iter().any(|r| {
+            || self.live().any(|r| {
                 matches!(r.status.as_str(), "searching" | "offered" | "confirming")
                     && (r.expires <= t || r.offers.iter().any(|x| !self.valid_invite(r, &x.0, t)))
             })
     }
     pub fn tick(&mut self, t: i64) {
         self.quotes.retain(|q| q.expires > t);
-        for u in &mut self.users {
-            if !Self::listed(u, t) {
-                u.online = false
+        for i in 0..self.users.len() {
+            let u = &self.users[i];
+            if u.online && !Self::listed(u, t) {
+                self.users[i].online = false
+            }
+            let u = &self.users[i];
+            if u.approved && u.until > 0 && u.until <= t && u.reminded != u.until {
+                let u = &mut *self.users[i];
+                u.reminded = u.until;
+                u.notify("Pass expired", "Start auto-pay to go online.", "", t, 0)
             }
         }
-        for i in 0..self.rides.len() {
+        for i in self.ended..self.rides.len() {
             let r = &self.rides[i];
             match r.status.as_str() {
                 "confirming" if r.expires <= t => {
