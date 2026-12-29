@@ -38,6 +38,8 @@ import Mobile from "./Mobile";
 const base = (
   process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8787"
 ).replace(/\/$/, "");
+// The pages people open in a browser. Locally the API serves them itself
+const site = (process.env.EXPO_PUBLIC_SITE_URL || base).replace(/\/$/, "");
 const fail = (why: string): never => {
   throw Error(why);
 };
@@ -400,7 +402,7 @@ function Shell({
       enable,
       needs: expoGo ? undefined : needs,
       ready: (request) => show({ request }),
-      site: base,
+      site,
       support,
       ask: connect(token),
       logout: () => {
@@ -774,7 +776,7 @@ function Shell({
                             c="white"
                             style={{ textDecorationLine: "underline" }}
                             on={() =>
-                              Linking.openURL(base + "/" + page).catch(() =>
+                              Linking.openURL(site + "/" + page).catch(() =>
                                 err("Can’t open the page."),
                               )
                             }

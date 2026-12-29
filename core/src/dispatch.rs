@@ -84,7 +84,7 @@ impl Board {
             if u.approved && u.until > 0 && u.until <= t && u.reminded != u.until {
                 let u = &mut *self.users[i];
                 u.reminded = u.until;
-                u.notify("Pass expired", "Start auto-pay to go online.", "", t, 0)
+                u.notify("Pass expired", "Get a new one to go online.", "", t, 0)
             }
         }
         for i in self.ended..self.rides.len() {

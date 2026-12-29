@@ -41,8 +41,8 @@ fn flag(v: &Value, k: &str) -> Result<bool> {
     v[k].as_bool().ok_or_else(|| "Choose an option".into())
 }
 /// name@bank, as every UPI app shows it
-fn upi(v: &Value) -> Result<String> {
-    let s = str_at(v, "upi").to_lowercase();
+fn upi(s: &str) -> Result<String> {
+    let s = s.trim().to_lowercase();
     let good = s.split_once('@').is_some_and(|(name, bank)| {
         (2..=100).contains(&name.len())
             && (2..=30).contains(&bank.len())
@@ -351,13 +351,21 @@ pub struct Payment {
     pub paid_at: i64,
     /// pending, paid, failed (pass), unpaid or waived (fare)
     pub state: String,
-    /// The auto-pay this pass belongs to: its own ID on the first payment
+    /// The auto-pay this pass belongs to: its own ID on the first payment, empty if paid by hand
     #[serde(default)]
     pub sub: String,
 }
 impl Payment {
     fn due(&self) -> bool {
         !self.ride.is_empty() && matches!(self.state.as_str(), "pending" | "unpaid")
+    }
+    /// A pass the rider says they paid to the company's UPI ID, until an admin has checked
+    fn claimed(&self) -> bool {
+        // Cashfree passes from before auto-pay have no `sub` either, but a payment link
+        self.ride.is_empty()
+            && self.sub.is_empty()
+            && self.url.is_empty()
+            && self.state == "pending"
     }
 }
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -377,6 +385,8 @@ pub struct Settings {
     pub message: String,
     /// WhatsApp number for help, ten digits or empty
     pub help: String,
+    /// The company's UPI ID, where riders pay their pass by hand. Empty means Cashfree auto-pay
+    pub upi: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -394,6 +404,7 @@ impl Default for Settings {
             bookings: true,
             message: String::new(),
             help: String::new(),
+            upi: String::new(),
         }
     }
 }
@@ -800,7 +811,7 @@ impl Board {
             .filter(|(n, p)| {
                 let old = *n >= 1000 && p.due();
                 older -= i32::from(old);
-                *n < 1000 || old && older >= 0
+                *n < 1000 || p.claimed() || old && older >= 0
             })
             .map(|(_, p)| p)
             .collect();
@@ -844,6 +855,9 @@ impl Board {
                 .map(|p| {
                     let mut data = json!(p);
                     data.as_object_mut().unwrap().remove("url");
+                    if p.claimed() {
+                        data["claimed"] = json!(true)
+                    }
                     if let (true, Ok(u)) = (p.payer == who && p.due(), self.user(&p.user)) {
                         data["upi"] = json!(u.upi);
                         data["payee"] = json!(u.name)
@@ -942,6 +956,10 @@ impl Board {
                             && a.vehicles.iter().all(|k| vehicle(k)),
                         "Use increasing radii up to 5 km and enable a vehicle",
                     )?;
+                    a.upi = match a.upi.trim() {
+                        "" => String::new(),
+                        id => upi(id)?,
+                    };
                     self.price = price;
                     self.days = days;
                     for u in self.users.iter_mut() {
@@ -960,6 +978,27 @@ impl Board {
                         .find(|x| x.id == key && x.due())
                         .ok_or("No unpaid fare")?;
                     p.state = "waived".into();
+                }
+                // Also for a suspended or deleted rider: the money is real, and it approves nobody
+                "accept" | "reject" => {
+                    let i = self
+                        .payments
+                        .iter()
+                        .position(|p| p.id == key && p.claimed())
+                        .ok_or("No payment to confirm")?;
+                    if op == "accept" {
+                        self.settle(key, "Manual", t)?
+                    } else {
+                        let p = &mut self.payments[i];
+                        p.state = "failed".into();
+                        let p = Payment::clone(p);
+                        let body = format!(
+                            "We could not find your ₹{} for the rider pass. Try again, or ask support.",
+                            p.amount
+                        );
+                        let u = self.user_mut(&p.user)?;
+                        u.notify("Payment not found", &body, "", t, 0)
+                    }
                 }
                 "grant" => {
                     check(!self.busy(key), "Finish the current ride first")?;
@@ -1101,7 +1140,7 @@ impl Board {
                     licence(&number),
                     "Check the licence number, for example HR20 20110012345",
                 )?;
-                let upi = upi(v)?;
+                let upi = upi(str_at(v, "upi"))?;
                 let u = self.user_mut(who)?;
                 u.set_vehicle(v)?;
                 u.upi = upi;
@@ -1110,7 +1149,7 @@ impl Board {
             }
             "upi" => {
                 check(me.approved, "Rider access required")?;
-                self.user_mut(who)?.upi = upi(v)?;
+                self.user_mut(who)?.upi = upi(str_at(v, "upi"))?;
             }
             "read" => {
                 for n in &mut self.user_mut(who)?.inbox {
@@ -1340,8 +1379,8 @@ impl Board {
                 self.wave(self.rides.len() - 1, t, false);
                 self.quotes.retain(|x| x.id != key);
             }
-            // Approving auto-pay also pays for the first period
-            "pass" => return Ok(json!(self.subscribe(&me, id, t)?)),
+            // Approving auto-pay also pays for the first period. By hand, an admin confirms it
+            "pass" => return Ok(json!(self.subscribe(&me, v, id, t)?)),
             "stop" => {
                 check(!me.autopay.is_empty(), "Auto-pay is already off")?;
                 self.user_mut(who)?.autopay.clear();

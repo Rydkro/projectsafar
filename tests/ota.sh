@@ -67,7 +67,7 @@ old_dump() { mkdir -p "$tmp/backups"; echo "old dump" | gzip > "$tmp/backups/ota
 id=0123456789ab
 
 fresh
-for args in "" "up now" "everyone" "undo" "undo 0123456789AB" "undo 0123456789ab0" "everyone ../../x" "down"; do
+for args in "" "up now" "undo" "undo 0123456789AB" "undo 0123456789ab0" "undo ../../x" "down"; do
   run $args # Unquoted on purpose: these are separate arguments
   exits 2; never "docker"; never "curl"
 done
@@ -128,13 +128,10 @@ run setup
 exits 1; says "The app app-1 exists already"; never "-X POST"
 
 path=/api/apps/app-1/branch/production/runtimeVersion/$id
-run everyone $id
-exits 0; called "-X PUT --json {\"percentage\":100} http://127.0.0.1:3000$path/rollout"; never docker
-
-# undo takes a rollout back, else publishes the update before again, else goes back to the built-in code
+# undo takes a rollout back, else (as after every release, which goes to all phones) publishes the update before again, else goes back to the built-in code
 ROLLOUT=true
 run undo $id
-exits 0; called "$path/rollout/revert"; never /republish; never "$path/rollback"
+exits 0; called "$path/rollout/revert"; never /republish; never "$path/rollback"; never docker
 ROLLOUT=false
 run undo $id
 exits 1; says "There is no update for $id"; never "-X POST"

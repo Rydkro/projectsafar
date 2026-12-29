@@ -47,15 +47,18 @@ function runtime() {
 if (process.env.EAS_BUILD_PROFILE) {
   if (!hasCertificate)
     throw Error("app/certs/ota.pem is missing. prod/ota.sh setup makes it");
-  if (!process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
-    throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
+  for (const name of ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SITE_URL"])
+    if (!process.env[name]?.startsWith("https://"))
+      throw Error(`Set ${name} to an https:// address`);
   if (!process.env.GOOGLE_ANDROID_KEY && !process.env.GOOGLE_IOS_KEY)
     throw Error("Set GOOGLE_ANDROID_KEY or GOOGLE_IOS_KEY");
 }
 module.exports = {
   name: "Rydkro",
   slug: "rydkro",
-  version: "0.1.0",
+  // Apple refuses a second release with the same version, so a store build from GitHub ends it with the number of
+  // that run (.github/release.sh). Raising the 1.0 here makes a new build
+  version: `1.0.${process.env.VERSION_PATCH || 0}`,
   orientation: "portrait",
   scheme: "rydkro",
   userInterfaceStyle: "light",
@@ -84,7 +87,7 @@ module.exports = {
     },
   },
   // GOOGLE_ANDROID_KEY and GOOGLE_SERVICES_FILE are built in, and a change of them on Expo does not start a build.
-  // Raise version above, or phones keep the old values
+  // Raise the 1.0 above, or phones keep the old values
   android: {
     googleServicesFile: process.env.GOOGLE_SERVICES_FILE || undefined,
     package: "in.rydkro.app",
@@ -135,13 +138,24 @@ module.exports = {
         enableBackgroundPlayback: false,
       },
     ],
-    "expo-secure-store",
+    // Not used, and Apple asks why. The same goes for the two "always" texts of expo-location
+    ["expo-secure-store", { faceIDPermission: false }],
     "expo-font",
+    [
+      "@sentry/react-native/expo",
+      {
+        url: "https://sentry.io/",
+        organization: "villkro",
+        project: "rydkro-app",
+      },
+    ],
     [
       "expo-location",
       {
         locationWhenInUsePermission:
           "Use your location for pickups and to show your position during rides.",
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
         // Also on unless refused, and not used
         motionUsagePermission: false,
         locationFullAccuracyPermission: false,

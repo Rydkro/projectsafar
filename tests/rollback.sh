@@ -26,6 +26,7 @@ esac
 STUB
 cat > "$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
+echo "$*" >> "$STATE/asked"
 case "$*" in
   *cashfree*) cat >/dev/null; echo 404 ;;
   *googleapis*) cat >/dev/null; echo '{}' ;;
@@ -140,6 +141,18 @@ CASHFREE_MODE=sandbox SMS_RELAY_URL='' release live old - "old new"
 exits 0; holds mode "live https://sms.example.com"
 
 for key in SMS_RELAY_URL SMS_RELAY_TOKEN; do
+  extra=($key=)
+  release sandbox old - "old new"
+  exits 1; says "$key is empty"; holds now old
+done
+
+# Without Cashfree riders pay by hand, but one key alone is a mistake
+extra=(CASHFREE_ID= CASHFREE_SECRET=)
+for mode in sandbox live; do
+  release $mode old - "old new"
+  exits 0; holds now new; says "riders pay the pass by hand"; ! grep -q cashfree "$STATE/asked" || fail "Cashfree was asked"
+done
+for key in CASHFREE_ID CASHFREE_SECRET; do
   extra=($key=)
   release sandbox old - "old new"
   exits 1; says "$key is empty"; holds now old

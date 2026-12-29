@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Brings the app's code to phones: release.sh PROFILE CHANNEL [PERCENT]
+# Brings the app's code to phones: release.sh PROFILE CHANNEL
 # As an update from our own server if the newest build has the same runtimeVersion (app/app.config.js), or else as a
-# new build. PERCENT of the phones get the update first. For each store in app/eas.json; GitHub runs it on main.
+# new build. The store release is for each store in app/eas.json; GitHub runs it on main.
 set -euo pipefail
 shopt -s inherit_errexit # Or an Expo error inside next_step would not stop it
 cd "$(dirname "$0")/../app"
-profile=$1 channel=$2 percent=${3:-}
+profile=$1 channel=$2
 eas() { npx --yes eas-cli@28.5.0 "$@" --non-interactive; }
 # With the settings a build gets from Expo. Without the map key an update would take the map from every phone
 in_env() { eas env:exec "$profile" "export EAS_BUILD_PROFILE=$profile RELEASE_CHANNEL=$channel; $1"; }
@@ -33,10 +33,10 @@ next_step() {
   ' "$runtime"
 }
 runtime=$(node -p 'require("./app.config.js").runtimeVersion')
-for platform in $(node -p 'Object.keys(require("./eas.json").submit.production).join(" ")'); do
+release() { # for $platform
   # sh prints the name and this text, never the value
   missing="is not set on Expo for $profile"
-  in_env ": \"\${EXPO_PUBLIC_API_URL:?$missing}\" \"\${GOOGLE_${platform^^}_KEY:?$missing}\" && node -e 'require(\"./app.config.js\")'"
+  in_env ": \"\${EXPO_PUBLIC_API_URL:?$missing}\" \"\${EXPO_PUBLIC_SITE_URL:?$missing}\" \"\${GOOGLE_${platform^^}_KEY:?$missing}\" && node -e 'require(\"./app.config.js\")'"
   while :; do
     next=$(next_step)
     read -r step id commit newest tries <<< "$next"
@@ -54,26 +54,35 @@ for platform in $(node -p 'Object.keys(require("./eas.json").submit.production).
     if [ "$profile" != production ]; then
       eas build --platform "$platform" --profile "$profile"
     else
+      # The end of version (app/app.config.js). Expo gets eas.json as it is here, committed or not
+      # and it goes back after, failed or not: eoas refuses to send the other platform's update with a changed file
+      original=$(cat eas.json); trap 'echo "$original" > eas.json' EXIT
+      [ -z "${GITHUB_RUN_NUMBER:-}" ] || node -e 'const fs = require("fs"), eas = require("./eas.json"); eas.build.production.env.VERSION_PATCH = process.argv[1]; fs.writeFileSync("eas.json", JSON.stringify(eas, null, 2) + "\n")' "$GITHUB_RUN_NUMBER"
       eas build --platform "$platform" --profile "$profile" --auto-submit ||
         stop "The build failed or did not reach the store. Fix what the log says and run this job again: it builds again, or submits the finished build. But if the log shows no submission, run in app/: eas submit --platform $platform --latest --profile production. A re-run would then only send an update."
     fi
-    continue
+    return
   fi
   if [ "$step" = submit ]; then
     say "$platform, $profile: build $id never reached the store, so it is submitted again"
     eas submit --platform "$platform" --id "$id" --profile "$profile" ||
-      stop "The store did not get build $id. Fix what the log says and run this job again. If it is in the store already, uploaded by hand, raise version in app/app.config.js for a new build."
-    [ "$commit" != "${GITHUB_SHA:-}" ] || continue # It has this code already
+      stop "The store did not get build $id. Fix what the log says and run this job again. If it is in the store already, uploaded by hand, raise the 1.0 in app/app.config.js for a new build."
+    [ "$commit" != "${GITHUB_SHA:-}" ] || return 0 # It has this code already
   elif [ "$profile" = production ] && [ "$tries" = 0 ]; then
     say "Expo never submitted build $id. If you did not upload it to the store by hand, run in app/: eas submit --platform $platform --id $id --profile production"
   fi
-  say "$platform, $profile: sending an update for runtime $runtime${percent:+ to $percent% of the phones}"
-  if ! out=$(in_env "npx --yes eoas@3.2.9 publish --platform $platform --branch $channel --nonInteractive${percent:+ --rollout-percentage $percent}" 2>&1); then
-    if [[ $out == *"rollout is already active"* ]]; then
-      stop "Not sent: only a part of the phones has the last update. Run the workflow \"Update for phones\" with everyone or undo for $runtime, then this job again."
-    fi
-    echo "$out"
+  say "$platform, $profile: sending an update for runtime $runtime"
+  in_env "npx --yes eoas@3.2.9 publish --platform $platform --branch $channel --nonInteractive" ||
     stop "The update for runtime $runtime was not sent."
-  fi
-  echo "$out"
+}
+# Internal iPhone builds only install on registered phones, so testers get Android only
+platforms=android
+if [ "$profile" = production ]; then
+  platforms=$(node -p 'Object.keys(require("./eas.json").submit.production).sort().join(" ")') # Android first
+fi
+failed=0
+for platform in $platforms; do
+  # One that fails must not hold back the other. In the background, because after || bash would ignore set -e inside
+  release & wait $! || failed=1
 done
+exit $failed

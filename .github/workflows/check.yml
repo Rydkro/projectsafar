@@ -1,4 +1,4 @@
-# Tests every change. On main it then releases: the server, the testers' phones and, once approved, the stores.
+# Tests every change. On main it then releases: the server, the testers' phones and the stores.
 # docs/Operations.md lists the settings on GitHub. Without them it only tests. The logs are public.
 name: Check
 on:
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  # On main each run has its own group, or one that waits for approval would hold up all later ones
+  # On main each run has its own group, or one that waits for Expo or an approval would hold up all later ones
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 defaults:
@@ -102,7 +102,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EOO_TOKEN: ${{ secrets.EOO_TOKEN }}
           GH_TOKEN: ${{ github.token }}
-  # Waits until a reviewer of the environment approves it
+  # To approve it by hand first, add a required reviewer to the production environment
   stores:
     needs: testers
     runs-on: ubuntu-24.04
@@ -112,5 +112,5 @@ jobs:
       - *newest
       - *checkout
       - *packages
-      - run: bash .github/release.sh production production 10
+      - run: bash .github/release.sh production production
         env: *tokens

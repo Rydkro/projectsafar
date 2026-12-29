@@ -7,7 +7,8 @@ The pickup point is the search centre. Only pickups inside an active pricing zon
 | Control in Settings | Initial value | Effect |
 | --- | --- | --- |
 | Free trial | 5 days | Begins on first approval. Suspending and reapproving the same account preserves its original end. Zero disables new free trials. |
-| Pass | ₹500 for 30 days | Renews by UPI AutoPay until the rider stops it. A renewal adds to unexpired time. A new price counts for auto-pays set up after it. |
+| Pass | ₹500 for 30 days | Paid by hand or by UPI AutoPay, see the next row. A payment adds to unexpired time. A new price counts for passes paid and auto-pays set up after it. |
+| Company UPI ID for rider passes | Empty | With an ID riders pay the pass by hand to it. Empty means Cashfree auto-pay. See [Rider pass](#rider-pass-by-hand-or-by-auto-pay). |
 | WhatsApp help number | Empty | The Help button opens a WhatsApp chat with it. Empty hides that. |
 | Radius steps | 0.5, 1, 2, 3, 4, 5 km | Strictly increasing, up to ten steps, ending at 5 km |
 | Time per step | 20 seconds | A fixed server deadline applies per wave. Six default windows last up to two minutes. |
@@ -58,19 +59,36 @@ Anyone signed in can open **Account → Become a rider** and send a vehicle, its
 
 The first completion creates one pending fare row keyed by ride. The customer pays the rider directly, in cash or by scanning the QR code of the rider's own UPI ID. The rider enters that ID under **Account**. The rider confirms the money on the ride details, and only the assigned rider can. Until then the customer cannot book again. If the rider never confirms, an admin can waive the fare under **Transactions**.
 
-The company collects only the rider pass. The rider approves UPI AutoPay on Cashfree's page and is charged for the first period at once. The server starts each later charge in the last two days of the pass, because Cashfree takes the money the next day at the earliest. The rider's bank announces it.
+The company collects only the rider pass, [by hand or by auto-pay](#rider-pass-by-hand-or-by-auto-pay).
 
 | State | Evidence |
 | --- | --- |
 | pending | A fare or pass is waiting for its payment |
 | paid, a fare | The rider confirmed that the money arrived |
-| paid, a pass | Cashfree confirmed the amount in INR. The time has been added. |
+| paid, a pass | An admin accepted it (reference "Manual"), or Cashfree confirmed the amount in INR. The time has been added. |
+| failed, a pass | An admin did not find the payment, or the auto-pay charge failed or was cancelled |
 | unpaid | The rider reported that the money did not arrive |
 | waived | An admin closed the fare without payment |
 
-The server never trusts a webhook alone: it checks the signature and then asks Cashfree. Every 30 minutes it asks again about open charges, so a missed webhook only delays a pass. Refunds and disputes are done in Cashfree by hand. Do not charge a second time to fix a missing status.
-
 The bell retains the last 60 updates per user. An admin can send messages to all accounts, approved riders or customer-only accounts. A device must opt in under Notifications for Expo push. New requests, ride milestones, rider approval, payment and pass expiry produce inbox entries. The worker skips obsolete ride requests and retries push submission up to four times. An Expo ticket confirms submission, not delivery. There is one push token per account. Real delivery and receipt handling need device testing.
+
+### Rider pass: by hand or by auto-pay
+
+**Company UPI ID for rider passes** under Settings decides how riders pay.
+
+**By hand**, while it holds a UPI ID. The rider pays to that ID with any UPI app and taps **I paid**. The payment then waits under **Transactions**, at the top, and the menu shows how many wait. Look for the money in the bank account first: the payment note holds the rider's mobile number, which the row shows too. Then choose **Accept**, which adds the days, or **Reject**, which tells the rider that it was not found and lets them try again. Neither can be undone. You can still answer waiting ones after you change or clear the ID, and for a rider who was suspended or deleted their account: the days are added, but nobody is approved again. Refunds are sent from the bank account.
+
+The amount and the days come from the rider's phone, so that a price change does not alter what they paid for. If they differ from the current price, the row and the question before **Accept** say so. Riders see a new price or UPI ID at once, so change them at a quiet time: someone who has just paid the old one may no longer see it.
+
+**By Cashfree auto-pay**, while it is empty. The rider approves UPI AutoPay on Cashfree's page and is charged for the first period at once. The server starts each later charge in the last two days of the pass, because Cashfree takes the money the next day at the earliest. The rider's bank announces it. The server never trusts a webhook alone: it checks the signature and then asks Cashfree. Every 30 minutes it asks again about open charges, so a missed webhook only delays a pass. Refunds and disputes are done in Cashfree by hand. Do not charge a second time to fix a missing status.
+
+To switch to Cashfree later:
+
+1. Put `CASHFREE_ID` and `CASHFREE_SECRET` in `prod/.env` and start again. `CASHFREE_MODE` must fit the keys.
+2. In Cashfree, set the webhook to `/api/cashfree` on the API's address.
+3. Clear the UPI ID in Settings. Riders then start auto-pay when they next pay, and passes paid by hand run to their last day.
+
+Do step 3 last: with neither a UPI ID nor Cashfree keys nobody can pay for a pass. When you switch back, keep the keys, because running auto-pays go on until the rider turns them off.
 
 ## Personal data
 
@@ -89,17 +107,18 @@ The privacy page at https://DOMAIN/privacy comes from `api/pages/privacy.html`. 
 | BACKUP_BUCKET, BACKUP_KEY_ID, BACKUP_KEY_SECRET | Optional. An S3 bucket in Mumbai (ap-south-1) and the AWS key that may write to it. Each backup is copied there. A failed copy shows only in `logs offsite`, not in /api/status/backup. |
 | TUNNEL_TOKEN | Lets Cloudflare reach the server. From Networking → Tunnels. |
 | SMS_PER_DAY | Most sign-in codes sent in a day, 2000 unless set. Protects your SMS credit from scripts. One phone number gets at most 10 a day, and one client address a tenth of this number but at least 20. The log says when half are sent. |
-| DOMAIN | The server's public address without https://, such as api.example.com. |
+| DOMAIN | The website's address without https://, such as rydkro.villkro.in: the admin, trip and payment links and the legal pages. The phone app calls its own address, see below. |
 | TRUST_PROXY | Set by prod/compose.yaml. Use 1 only when every request arrives through one HTTPS proxy that sets X-Forwarded-For. Sign-in codes are limited to 20 a minute and admin sign-in to 12 a minute per client address. Unset behind a proxy, all users share one limit. Set without a proxy, callers can forge their address. |
 | PASS_RUPEES, PASS_DAYS | Optional server bootstrap defaults. Saved admin settings take precedence. |
 | GOOGLE_SERVER_KEY | Rust only. Enable Routes and Places API (New), restrict the key and set budgets. Text Search and route requests are billable. One account gets at most 50 prices, each two route requests, and 200 place searches a day. |
 | GOOGLE_ANDROID_KEY, GOOGLE_IOS_KEY | Build-time keys for the appropriate Maps SDK. Restrict by Android package and signing certificate or iOS bundle ID. Rebuild native binaries after changing them. A local build without a key shows the drawn sample map. |
 | SMS_RELAY_URL, SMS_RELAY_TOKEN | Both empty in sandbox: the app shows the code on the screen, and anybody can sign in as any number, so use only test data. `prod/start.sh` refuses live without them. Otherwise an HTTPS POST endpoint with bearer authentication. Accept JSON containing phone in +91 format, code and validSeconds. Return a successful HTTP status only after the SMS is accepted. No SMS company takes this format as it is, so change `sms()` in `api/src/providers.rs` to the one you choose. |
-| CASHFREE_ID, CASHFREE_SECRET | Server-side sandbox payment gateway credentials. API version 2025-01-01. |
-| CASHFREE_MODE | Defaults to sandbox. Set it to live in prod/.env only after a finished test round and Cashfree's approval, then start with --live. |
+| CASHFREE_ID, CASHFREE_SECRET | Optional, both or neither. Server-side payment gateway credentials. API version 2025-01-01. Without them riders pay the pass by hand to the UPI ID in Settings. |
+| CASHFREE_MODE | Defaults to sandbox. Set it to live in prod/.env only after a finished test round and, if you use Cashfree, its approval, then start with --live. It also decides whether sign-in codes may show on the screen, so it counts without Cashfree too. |
 | GOOGLE_SERVICES_FILE | Path to the Android Firebase configuration. Configure FCM v1 and APNs credentials through EAS. |
 | EXPO_ACCESS_TOKEN | Optional server-side Expo push authentication. Never embed it in the app. |
-| EXPO_PUBLIC_API_URL | Customer and rider app API origin. Never put secrets in EXPO_PUBLIC variables. |
+| EXPO_PUBLIC_SITE_URL | The website's address, `https://` and `DOMAIN`. The app opens its trip, payment and legal pages there. |
+| EXPO_PUBLIC_API_URL | Customer and rider app API origin, such as https://rydkroapi.villkro.in. Never put secrets in EXPO_PUBLIC variables. |
 
 A phone stays signed in until it has not been used for 60 days. MySQL keeps only a hash of each session token. An admin session lasts 24 hours and ends when the server restarts, so a changed ADMIN_TOKEN locks out the old one. Sign-in codes expire in five minutes and allow five attempts. The pilot includes rate limits, ownership checks, PIN masking, idempotent booking and charges, and MySQL transactions. Active quotes, the availability cache and sign-in codes are held in memory, so a restart drops them. Riders stay online through a restart. Epoch time avoids timezone drift. Daily earnings and timestamps use India Standard Time.
 
@@ -117,22 +136,25 @@ A push to `main` runs all tests. If they pass, GitHub releases that commit by it
 
 1. **Server.** The tested image goes to the server over SSH. The server saves the database, starts the new version and goes back to the old one if it does not answer. Changes that touch only docs or tests restart nothing.
 2. **Testers.** Phones with the `preview` build get the change.
-3. **Stores.** Waits until you approve it on GitHub. Then 10% of the public phones get the update.
-4. **Everyone.** Actions → Update for phones → `everyone`, or `undo`. Do this before the next release: until then GitHub refuses to send another update.
+3. **Stores.** Right after the testers. All public phones get the update, or a new build goes to the stores.
 
-For steps 2 and 3 GitHub chooses by itself. A change to screens, texts or logic goes out as an update, which a phone downloads in the background and uses the next time the app is opened. A change to native code, a package or `app/app.config.js` makes a new build, and Expo gives 15 Android builds a month for free. Each such change needs two: testers and store.
+For steps 2 and 3 GitHub chooses by itself. A change to screens, texts or logic goes out as an update, which a phone downloads in the background and uses the next time the app is opened. A change to native code, a package or `app/app.config.js` makes a new build, and Expo gives 15 Android and 15 iPhone builds a month for free. Each such change needs two Android builds: testers and store.
+
+- **Versions rise by themselves.** Expo raises the build number. A store build made on GitHub ends its version with the number of that run, as in `1.0.42`. Raise the `1.0` in `app/app.config.js` for a bigger step, and if `check.yml` is ever renamed, because its run numbers then start at 1 again.
+- **Google Play.** A build goes to the closed test (track `alpha`) and is released there. Do the very first upload by hand: `eas build --platform android --profile production` in `app/`, then upload the file in the Play Console. Until Google has reviewed the app once, it refuses a release sent this way, so step 3 fails; run it again after the review. Once Google grants production access, set `track` to `production` in `app/eas.json`.
+- **iPhone** is off until `app/eas.json` has `submit.production.ios` with the app's `ascAppId`. Before adding it, set `GOOGLE_IOS_KEY` on Expo, and build and submit once by hand in `app/` so that Expo has the signing keys and an App Store Connect API key. A submitted build only reaches TestFlight: **send it to App Store review and release it in App Store Connect yourself.** Updates reach public iPhones without that review, and testers get Android only. If one platform fails, the other is still released and the job ends red.
 
 - **Older apps stay in use for days**, so the API must keep answering them. Remove a field or address only when no phone needs it any more.
-- A new Maps key, server address or Firebase file on Expo reaches phones only with a new build. Raise `version` in `app/app.config.js` for that.
-- `undo` goes back one update. If that one is bad too, push a fix.
+- A new Maps key, server address or Firebase file on Expo reaches phones only with a new build. Raise the `1.0` in `app/app.config.js` for that.
+- To take an update back, run Actions → Update for phones, **and revert the bad commit on `main`**: until then any merge or repeated run sends it out again. It goes back one update; if that one is bad too, push a fix. It does not take back a build that is in a store: push a fix for that too.
 - A deploy does not take back changes to the database schema. Only add to `api/schema.sql`, so that the old version still runs on it.
 - To go back to an older server version, revert the commit on `main`. The server refuses older commits.
 
 ### Settings on GitHub
 
-Set these before you add any secret. GitHub creates a missing environment without protection, and the stores would then need no approval.
+Set these before you add any secret. GitHub creates a missing environment without protection.
 
-- Settings → Environments: `server`, `testers` and `production`, each with deployment branches limited to `main`. Add yourself as required reviewer to `production`, **and to `server` before real payments start**.
+- Settings → Environments: `server`, `testers` and `production`, each with deployment branches limited to `main`. Nothing waits for approval. To approve by hand, add yourself as required reviewer to `production` (the stores); **do so for `server` before real payments start**.
 - Secrets belong in these environments, never in the repository's own list:
 
 | Environment | Secret | Value |
@@ -145,6 +167,7 @@ Set these before you add any secret. GitHub creates a missing environment withou
 
 - Repository variables: `SERVER_MODE` (`sandbox` or `live`) turns on step 1, `APP_RELEASES` (`on`) steps 2 and 3. Without them GitHub only tests. `API_HOST` is the server's address name if it is not `rydkroapi.villkro.in`.
 - Protect `main`: require the checks `tests` and `containers`, no force pushes, no deletion.
+- To merge by itself once the checks pass: turn on Settings → General → Allow auto-merge, then run `gh pr merge --auto --merge` for each pull request. A person must do this: a merge made with `GITHUB_TOKEN` does not start the workflow on `main`.
 
 ### Settings on the server
 
@@ -161,14 +184,22 @@ Whoever has that key can still run their own version of the API, so keep it only
 `prod/ota.sh` runs [xprem](https://github.com/mercuretechnologies/xprem) next to the API, with its own database. The API does not need it: if it is down, phones keep the version they have.
 
 - **`prod/.env.ota` and `backups/ota.sql.gz` hold the key that signs updates.** Installed apps accept no other. Keep a copy of `.env.ota` in your password manager. To move to a new server, bring both files over and run `bash prod/ota.sh up`. Never run `setup` again.
-- In Cloudflare, give the tunnel the hostname `rydkroupdates.villkro.in` to `http://ota:3000`, with the path `^/(manifest|assets|hc$|[0-9a-f-]{36}/)`. That hides its sign-in page from the internet.
+- One Cloudflare tunnel has three hostnames:
+
+| Hostname | Path | Service | For |
+| --- | --- | --- | --- |
+| `rydkro.villkro.in` | | `http://api:8787` | Website and admin |
+| `rydkroapi.villkro.in` | `^/api/` | `http://api:8787` | Phone app and Cashfree's webhook |
+| `rydkroupdates.villkro.in` | `^/(manifest\|assets\|hc$\|[0-9a-f-]{36}/)` | `http://ota:3000` | App updates. The path hides its sign-in page. Leave out the backslashes |
+
+
 - After a restore, publish the newest update again: the backup holds no update files.
 
 ## Release checks still required
 
 - Run the included MySQL round-trip test and test backup recovery, lost connectivity, restart, concurrent accept, and replay of gateway events on the deployed stack.
 - Replace the temporary app name and IDs if needed. Verify iOS signing and Android certificates, live Maps attribution, SDK permissions, real GPS, background behaviour and physical-device performance.
-- Test SMS delivery, auto-pay in Cashfree's sandbox (approval, renewal, failure and stop), webhook timing, and push delivery on both OSes.
+- Test SMS delivery, a pass paid by hand (accept and reject) and, before you switch to it, auto-pay in Cashfree's sandbox (approval, renewal, failure and stop), webhook timing, and push delivery on both OSes.
 - Have a lawyer review the terms, refund and privacy pages. Decide how long trips and payments are kept.
 - Review GPS spoofing, fraud controls, emergency response, document verification, local bike-taxi permits, insurance, helmet rules, tax obligations and store requirements for the paid rider pass.
 - Emergency calling uses the phone dialler. A support report creates an admin issue. Closing it needs a reply, which the person who reported it gets as a notification. There is no staffed emergency-response integration.

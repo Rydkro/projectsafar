@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and starts the production containers with made-up keys, signs in and restores a backup.
+# Builds and starts the production containers with made-up keys and without Cashfree, signs in and restores a backup.
 # With LocalStack running (lstk start) it restores from the copy in S3 instead of the local file.
 # GitHub runs this on every push. It needs Docker and free port 8787.
 set -euo pipefail
@@ -9,6 +9,7 @@ cd "$(dirname "$0")/../prod"
 key=made-up-value-for-tests-only-00000
 tmp=$(mktemp -d)
 sed -E "s/^([A-Z_]+)=\$/\1=$key/; s/^SUPPORT_EMAIL=.*/SUPPORT_EMAIL=help@example.com/
+  s/^(CASHFREE_ID|CASHFREE_SECRET)=.*/\1=/
   s#^SMS_RELAY_URL=.*#SMS_RELAY_URL=https://sms.example#" .env.example > "$tmp/env"
 export BACKUP_USER="$(id -u):$(id -g)"
 s3=

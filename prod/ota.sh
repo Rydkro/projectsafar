@@ -2,16 +2,15 @@
 # Runs the server that sends new app code to phones, on the same machine as prod/start.sh but apart from it.
 #   up                 starts or updates it and saves its database to backups/ota.sql.gz
 #   setup              once, after the first up: makes the app with its signing key, and a key for GitHub
-#   everyone RUNTIME   gives the update that some phones have to all of them
 #   undo RUNTIME       takes the newest update back, once: running it again changes nothing
 # RUNTIME names the installed app version an update fits, as 12 characters 0-9 and a-f.
-# GitHub's public logs show what everyone and undo print, so keep that free of details.
+# GitHub's public logs show what undo prints, so keep that free of details.
 set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-} $#" in
   "up 1" | "setup 1") ;;
-  "everyone 2" | "undo 2") [[ $2 =~ ^[0-9a-f]{12}$ ]] || { echo "RUNTIME must be 12 characters 0-9 and a-f."; exit 2; } ;;
-  *) echo "Use: ota.sh up | setup | everyone RUNTIME | undo RUNTIME"; exit 2 ;;
+  "undo 2") [[ $2 =~ ^[0-9a-f]{12}$ ]] || { echo "RUNTIME must be 12 characters 0-9 and a-f."; exit 2; } ;;
+  *) echo "Use: ota.sh up | setup | undo RUNTIME"; exit 2 ;;
 esac
 dump=../backups/ota.sql.gz
 url=http://127.0.0.1:3000
@@ -101,12 +100,7 @@ fi
 
 [ -n "$app" ] || { echo "There is no app yet. Run prod/ota.sh setup first."; exit 1; }
 updates="/$app/branch/production/runtimeVersion/$2"
-if [ "$1" = everyone ]; then
-  api PUT "$updates/rollout" '{"percentage":100}' >/dev/null
-  echo "All phones with $2 now get the newest update."
-  exit
-fi
-
+# A release reaches all phones, but a rollout to a part of them can still be started by hand
 reply=$(api GET "$updates/rollout")
 if [ "$(pick 'v["active"]' <<< "$reply")" = True ]; then
   api POST "$updates/rollout/revert" '{}' >/dev/null

@@ -102,7 +102,7 @@ approve(sub, status="FAILED")
 approve(sub, amount=1)
 assert ok(rider, "verify", id=sub)["paid"] is False, "a failed or wrong amount must not pay the pass"
 approve(sub)
-assert event(sub, secret=b"wrong") >= 400 and event("someone-else") == 200
+assert event(sub, secret=b"wrong") >= 400 and event("") >= 400 and event("someone-else") == 200
 assert me()["autopay"] == "" and event(sub) == 200 and event(sub) == 200
 assert me()["autopay"] == sub and me()["until"] == trial + 30 * 86400, me()
 assert ok(rider, "verify", id=sub)["paid"] is True and "sub_session" not in page("/pay/" + sub)[0]
@@ -182,6 +182,27 @@ if os.environ.get("TEST_MONGO_URL"):
     assert figures["day"] == figures["month"] and figures["day"]["fare.paid"] == [1, due["amount"]] and figures["day"]["pass.paid"] == [1, 500], figures
     refused(customer, "metrics")
     print("Figures from MongoDB passed")
+
+settings = ok(admin, "snapshot")["settings"]
+def company(upi):
+    ok(admin, "settings", price=500, days=30, settings={**settings, "upi": upi})
+company("Rydkro@okbank")
+assert ok(rider, "snapshot")["settings"]["upi"] == "rydkro@okbank"
+until = me()["until"]
+refused(rider, "pass")
+paid = {"paid": True, "amount": 500, "days": 30}
+hand = ok(rider, "pass", **paid)["id"]
+assert ok(rider, "pass", **paid)["id"] == hand and hand not in http(FAKE + "/state")[1]["subs"]
+refused(rider, "accept", id=hand)
+refused(rider, "verify", id=hand)
+ok(admin, "accept", id=hand)
+refused(admin, "accept", id=hand)
+assert me()["until"] == until + 30 * 86400 and me()["autopay"] == "", me()
+company("") # While the rider was paying
+again = ok(rider, "pass", **paid)["id"]
+ok(admin, "reject", id=again)
+assert payment(again)["state"] == "failed" and me()["inbox"][0]["title"] == "Payment not found"
+print("Pass paid by hand passed")
 
 ok(rider, "push", token="ExponentPushToken[rider]")
 receiver = "9876543210"

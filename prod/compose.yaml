@@ -113,8 +113,9 @@ services:
       # Safe because the tunnel below is the only way in and Cloudflare adds the caller's address last
       TRUST_PROXY: "1"
       CASHFREE_MODE: ${CASHFREE_MODE:-sandbox}
-      CASHFREE_ID: ${CASHFREE_ID:?Set CASHFREE_ID}
-      CASHFREE_SECRET: ${CASHFREE_SECRET:?Set CASHFREE_SECRET}
+      # Both empty: riders pay the pass by hand to the UPI ID set in the admin
+      CASHFREE_ID: ${CASHFREE_ID:-}
+      CASHFREE_SECRET: ${CASHFREE_SECRET:-}
       SITE_URL: https://${DOMAIN:?Set DOMAIN}
       GOOGLE_SERVER_KEY: ${GOOGLE_SERVER_KEY:?Set GOOGLE_SERVER_KEY}
       # Empty shows sign-in codes on the screen. The API refuses that in live mode
