@@ -7,6 +7,12 @@ const otaApp = "79a5e2eb-821b-4947-bac2-6d9e8dcfb974";
 const certificate = "./certs/ota.pem";
 const hasCertificate = existsSync(join(__dirname, certificate));
 
+// Apps in use whose native code is the same as that of the runtime named here, so they still take its updates.
+// The next native change gives another runtime, which ends this by itself. Then empty it: {}
+const installed = {
+  a796df877187: { android: "b1e991f6cd0e", ios: "29e2d98057bc" },
+};
+
 // Names what is built into the app, so an update only reaches phones that can run it. GitHub, Expo and a PC must
 // all get the same value. So it uses files in git only, without line endings, and not Expo's own fingerprint,
 // which changes with keys in the environment.
@@ -38,10 +44,14 @@ function runtime() {
   const hash = createHash("sha256")
     .update(packages.sort().join("\n"))
     .update(JSON.stringify(expo?.autolinking ?? null));
-  for (const file of ["app.config.js", ...files.sort()])
-    hash.update(`\n${file}\n${read(file)}`, "latin1");
+  for (const file of ["app.config.js", ...files.sort()]) {
+    // Or adding a runtime to the list would change it
+    const text = read(file).replace(/^const installed = [^;]*;$/m, "");
+    hash.update(`\n${file}\n${text}`, "latin1");
+  }
   return hash.digest("hex").slice(0, 12);
 }
+const current = runtime();
 
 // A store build without these would install fine and then never connect, show a map or update
 if (process.env.EAS_BUILD_PROFILE) {
@@ -63,7 +73,6 @@ module.exports = {
   scheme: "rydkro",
   userInterfaceStyle: "light",
   icon: "./assets/icon.png",
-  runtimeVersion: runtime(),
   // Asks for an update when the app opens and starts it at the next opening, so it never interrupts a ride
   updates: {
     url: process.env.OTA_URL || "https://rydkroupdates.villkro.in/manifest",
@@ -91,6 +100,7 @@ module.exports = {
   android: {
     googleServicesFile: process.env.GOOGLE_SERVICES_FILE || undefined,
     package: "in.rydkro.app",
+    runtimeVersion: installed[current]?.android ?? current,
     // Behind every screen. Seen only while the app opens, when white would flash before the dark splash
     backgroundColor: "#000000",
     adaptiveIcon: {
@@ -101,17 +111,24 @@ module.exports = {
   },
   ios: {
     bundleIdentifier: "in.rydkro.app",
-    config: {
-      googleMapsApiKey: process.env.GOOGLE_IOS_KEY || "",
-      // Only normal https, so Apple needs no export papers
-      usesNonExemptEncryption: false,
-    },
+    runtimeVersion: installed[current]?.ios ?? current,
+    // Only normal https, so Apple needs no export papers
+    config: { usesNonExemptEncryption: false },
     infoPlist: {
       NSLocalNetworkUsageDescription:
         "Connect to your ride server during local testing.",
     },
   },
   plugins: [
+    [
+      "react-native-maps",
+      {
+        // Not in ios.config: Expo then asks for a pod that react-native-maps no longer has, and the build fails
+        iosGoogleMapsApiKey: process.env.GOOGLE_IOS_KEY,
+        // Also in android.config above. Each of the two removes the key when only the other has it
+        androidGoogleMapsApiKey: process.env.GOOGLE_ANDROID_KEY,
+      },
+    ],
     [
       "expo-splash-screen",
       // Empty: the logo appears in Launch.tsx, and without a picture Android would show the app icon

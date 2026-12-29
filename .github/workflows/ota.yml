@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       runtime:
-        description: Runtime from the release's summary. Empty means the one in main
+        description: Runtime from the release's summary. Empty means those in main
         type: string
 permissions:
   contents: read
@@ -25,5 +25,11 @@ jobs:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
         run: |
-          runtime=${RUNTIME:-$(node -p 'require("./app/app.config.js").runtimeVersion')}
-          bash .github/server.sh "ota undo $runtime" < /dev/null
+          # Android and iPhone can have different ones
+          runtimes=${RUNTIME:-$(node -p 'const { android, ios } = require("./app/app.config.js"); [...new Set([android.runtimeVersion, ios.runtimeVersion])].join(" ")')}
+          [ -n "${runtimes// }" ] || exit 1
+          failed=0
+          for runtime in $runtimes; do
+            bash .github/server.sh "ota undo $runtime" < /dev/null || failed=1
+          done
+          exit $failed
