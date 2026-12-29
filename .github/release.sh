@@ -32,8 +32,8 @@ next_step() {
     console.log(step, build?.id ?? "-", build?.gitCommitHash ?? "-", build?.runtime?.version ?? "none", tries.length);
   ' "$runtime"
 }
-runtime=$(node -p 'require("./app.config.js").runtimeVersion')
 release() { # for $platform
+  runtime=$(node -p "require('./app.config.js').$platform.runtimeVersion")
   # sh prints the name and this text, never the value
   missing="is not set on Expo for $profile"
   in_env ": \"\${EXPO_PUBLIC_API_URL:?$missing}\" \"\${EXPO_PUBLIC_SITE_URL:?$missing}\" \"\${GOOGLE_${platform^^}_KEY:?$missing}\" && node -e 'require(\"./app.config.js\")'"

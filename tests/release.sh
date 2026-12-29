@@ -9,6 +9,8 @@ cp -r .github "$tmp"
 cp -r app/{app.config.js,eas.json,package.json,package-lock.json,assets,modules,src} "$tmp/app"
 cd "$tmp"
 echo test > app/certs/ota.pem
+# Android alone first. The iPhone app comes back further down
+node -e 'const fs = require("fs"), eas = require("./app/eas.json"); delete eas.submit.production.ios; fs.writeFileSync("app/eas.json", JSON.stringify(eas, null, 2) + "\n")'
 cat > bin/npx <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
@@ -35,7 +37,10 @@ export GITHUB_SHA=ours GITHUB_REPOSITORY=a/b MAIN=ours
 unset GITHUB_RUN_NUMBER VERSION_PATCH # Set on GitHub
 site=EXPO_PUBLIC_SITE_URL=https://www.example
 export EXPO_ENV="EXPO_PUBLIC_API_URL=https://api.example $site GOOGLE_ANDROID_KEY=secret-key"
-runtime() { env "$@" node -p 'require("./app/app.config.js").runtimeVersion'; }
+runtime() { env "$@" node -p 'require("./app/app.config.js").android.runtimeVersion'; }
+# Without the apps in use, which have a test of their own below
+listed() { sed -i -z "s/\nconst installed = [^;]*;/\nconst installed = {$1};/" app/app.config.js; }
+listed ""
 now=$(runtime A=1)
 build() { # status, runtime, commit
   echo "{\"id\":\"b1\",\"status\":\"$1\",\"runtime\":{\"version\":\"$2\"},\"gitCommitHash\":\"${3:-older}\"}"
@@ -115,6 +120,13 @@ both="$EXPO_ENV GOOGLE_IOS_KEY=secret-key"
 EXPO_ENV=$both check "Both stores" "$fits" "$public"$'\n'"$ios" production production
 if out=$(release "$fits" production production); then fail "A missing iPhone key must end red"; fi
 [[ $out == *"$public"* && $out != *"$ios"* ]] || fail "A missing iPhone key: $out"
+cp app/app.config.js kept; listed "'$now': { android: 'older' }"
+IOS=$fits EXPO_ENV=$both check "Older Android app in use" "[$(build FINISHED older)]" "$public"$'\n'"$ios" production production
+listed "'$now': { ios: 'older' }"
+IOS="[$(build FINISHED older)]" EXPO_ENV=$both check "Older iPhone app in use" "$fits" "$public"$'\n'"$ios" production production
+listed "'$now': { android: 'older' }"
+EXPO_ENV=$both check "Android build that is not in use" "$fits" "$store"$'\n'"$ios" production production
+cp kept app/app.config.js
 for broken in ios android; do
   if out=$(EXPO_ENV=$both EAS_FAILS="--platform $broken" release '[]' production production); then fail "A failed $broken build must end red"; fi
   [[ $out == *"${store/platform android/platform ios}"* && $out == *"$store"* ]] || fail "A failed $broken build: $out"
@@ -132,6 +144,10 @@ differs() { [ "$(runtime A=1)" != "$now" ] || fail "$1 must change the runtime";
 echo "// changed" >> app/src/Native.tsx; same "A change in src/"
 echo "{}" > app/eas.json; same "A change in eas.json"
 cp app/app.config.js kept; sed -i 's/`1\.0\./`1.1./' app/app.config.js; differs "A raised version"
+cp kept app/app.config.js
+listed "'$now': { android: 'older' }"
+[ "$(runtime A=1)" = older ] || fail "An app in use must keep its runtime"
+sed -i 's/`1\.0\./`1.1./' app/app.config.js; [ "$(runtime A=1)" != older ] || fail "A native change must end the list"
 cp kept app/app.config.js
 module=app/modules/rider-alert/android
 mkdir -p "$module/build"; echo x > "$module/build/x"; same "Files made by a build"
