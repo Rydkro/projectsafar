@@ -79,15 +79,15 @@ until_ok() { for _ in $(seq 100); do "$@" 2>/dev/null && return; sleep 0.1; done
 for bad in "" deploy "deploy $first" "deploy $first test" "deploy ${first:1} sandbox" "deploy ${first^^} sandbox" "deploy main sandbox" \
   "deploy $first sandbox live" "deploy $first sandbox; touch $tmp/evil" "deploy \$(touch $tmp/evil) sandbox" "deploy $first sandbox"$'\n' \
   "deploy $first sandbox"$'\n'"touch $tmp/evil" "x"$'\n'"deploy $first sandbox" " deploy $first sandbox" "deploy  $first sandbox" \
-  "ota up" "ota everyone" "ota everyone 0123456789ab x" "ota undo 0123456789abc" "ota undo \`touch $tmp/evil\`" "ota undo 0123456789ab"$'\n' \
+  "ota up" "ota undo" "ota everyone 0123456789ab" "ota undo 0123456789abc" "ota undo \`touch $tmp/evil\`" "ota undo 0123456789ab"$'\n' \
   "ota undo;touch 0123456789ab" "bash" "touch $tmp/evil"; do
   send "$bad"
   exits 2; says "This key can only deploy"; untouched
 done
 [ ! -e "$tmp/evil" ] || fail "a command was run"
-for verb in everyone undo; do
-  send "ota $verb 0123456789ab"
-  exits 0; called "ota $verb 0123456789ab"; says "OTA OUTPUT"
+for id in 0123456789ab ffffffffffff; do
+  send "ota undo $id"
+  exits 0; called "ota undo $id"; says "OTA OUTPUT"
 done
 send "ota undo 0123456789ab" ota
 exits 1

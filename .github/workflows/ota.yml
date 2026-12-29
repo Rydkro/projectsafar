@@ -1,13 +1,9 @@
-# After a release, 10% of the phones have the new update. This gives it to all of them, or takes it back.
+# A release gives its update to all phones. This takes it back. Revert the bad commit on main too, or the next run
+# sends it again.
 name: Update for phones
 on:
   workflow_dispatch:
     inputs:
-      action:
-        description: Give the newest update to everyone, or undo it
-        type: choice
-        options: [everyone, undo]
-        required: true
       runtime:
         description: Runtime from the release's summary. Empty means the one in main
         type: string
@@ -24,11 +20,10 @@ jobs:
         with:
           persist-credentials: false
       - env:
-          ACTION: ${{ inputs.action }}
           RUNTIME: ${{ inputs.runtime }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST_KEY: ${{ secrets.SSH_HOST_KEY }}
         run: |
           runtime=${RUNTIME:-$(node -p 'require("./app/app.config.js").runtimeVersion')}
-          bash .github/server.sh "ota $ACTION $runtime" < /dev/null
+          bash .github/server.sh "ota undo $runtime" < /dev/null

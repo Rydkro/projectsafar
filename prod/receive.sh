@@ -3,7 +3,7 @@
 #   command="bash /home/ubuntu/projectsafar/prod/receive.sh",restrict ssh-ed25519 ...
 # It accepts these, and nothing else:
 #   deploy COMMIT sandbox|live   with the gzipped image rydkro-test-api on stdin
-#   ota everyone|undo ID         passed on to prod/ota.sh
+#   ota undo ID                  passed on to prod/ota.sh
 # GitHub's logs are public, so the details stay in prod/deploy.log on the server.
 set -euo pipefail
 
@@ -42,8 +42,8 @@ release() {
 main() {
   cd "$(dirname "$0")/.."
   local asked=${SSH_ORIGINAL_COMMAND:-} commit mode deployed was before loaded
-  if [[ $asked =~ ^ota\ (everyone|undo)\ ([0-9a-f]{12})$ ]]; then
-    bash prod/ota.sh "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" </dev/null
+  if [[ $asked =~ ^ota\ undo\ ([0-9a-f]{12})$ ]]; then
+    bash prod/ota.sh undo "${BASH_REMATCH[1]}" </dev/null
     return
   fi
   [[ $asked =~ ^deploy\ ([0-9a-f]{40})\ (sandbox|live)$ ]] || refuse "This key can only deploy." 2

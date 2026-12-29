@@ -136,22 +136,25 @@ A push to `main` runs all tests. If they pass, GitHub releases that commit by it
 
 1. **Server.** The tested image goes to the server over SSH. The server saves the database, starts the new version and goes back to the old one if it does not answer. Changes that touch only docs or tests restart nothing.
 2. **Testers.** Phones with the `preview` build get the change.
-3. **Stores.** Waits until you approve it on GitHub. Then 10% of the public phones get the update.
-4. **Everyone.** Actions → Update for phones → `everyone`, or `undo`. Do this before the next release: until then GitHub refuses to send another update.
+3. **Stores.** Right after the testers. All public phones get the update, or a new build goes to the stores.
 
-For steps 2 and 3 GitHub chooses by itself. A change to screens, texts or logic goes out as an update, which a phone downloads in the background and uses the next time the app is opened. A change to native code, a package or `app/app.config.js` makes a new build, and Expo gives 15 Android builds a month for free. Each such change needs two: testers and store.
+For steps 2 and 3 GitHub chooses by itself. A change to screens, texts or logic goes out as an update, which a phone downloads in the background and uses the next time the app is opened. A change to native code, a package or `app/app.config.js` makes a new build, and Expo gives 15 Android and 15 iPhone builds a month for free. Each such change needs two Android builds: testers and store.
+
+- **Versions rise by themselves.** Expo raises the build number. A store build made on GitHub ends its version with the number of that run, as in `1.0.42`. Raise the `1.0` in `app/app.config.js` for a bigger step, and if `check.yml` is ever renamed, because its run numbers then start at 1 again.
+- **Google Play.** A build goes to the closed test (track `alpha`) and is released there. Do the very first upload by hand: `eas build --platform android --profile production` in `app/`, then upload the file in the Play Console. Until Google has reviewed the app once, it refuses a release sent this way, so step 3 fails; run it again after the review. Once Google grants production access, set `track` to `production` in `app/eas.json`.
+- **iPhone** is off until `app/eas.json` has `submit.production.ios` with the app's `ascAppId`. Before adding it, set `GOOGLE_IOS_KEY` on Expo, and build and submit once by hand in `app/` so that Expo has the signing keys and an App Store Connect API key. A submitted build only reaches TestFlight: **send it to App Store review and release it in App Store Connect yourself.** Updates reach public iPhones without that review, and testers get Android only. If one platform fails, the other is still released and the job ends red.
 
 - **Older apps stay in use for days**, so the API must keep answering them. Remove a field or address only when no phone needs it any more.
-- A new Maps key, server address or Firebase file on Expo reaches phones only with a new build. Raise `version` in `app/app.config.js` for that.
-- `undo` goes back one update. If that one is bad too, push a fix.
+- A new Maps key, server address or Firebase file on Expo reaches phones only with a new build. Raise the `1.0` in `app/app.config.js` for that.
+- To take an update back, run Actions → Update for phones, **and revert the bad commit on `main`**: until then any merge or repeated run sends it out again. It goes back one update; if that one is bad too, push a fix. It does not take back a build that is in a store: push a fix for that too.
 - A deploy does not take back changes to the database schema. Only add to `api/schema.sql`, so that the old version still runs on it.
 - To go back to an older server version, revert the commit on `main`. The server refuses older commits.
 
 ### Settings on GitHub
 
-Set these before you add any secret. GitHub creates a missing environment without protection, and the stores would then need no approval.
+Set these before you add any secret. GitHub creates a missing environment without protection.
 
-- Settings → Environments: `server`, `testers` and `production`, each with deployment branches limited to `main`. Add yourself as required reviewer to `production`, **and to `server` before real payments start**.
+- Settings → Environments: `server`, `testers` and `production`, each with deployment branches limited to `main`. Nothing waits for approval. To approve by hand, add yourself as required reviewer to `production` (the stores); **do so for `server` before real payments start**.
 - Secrets belong in these environments, never in the repository's own list:
 
 | Environment | Secret | Value |
@@ -164,6 +167,7 @@ Set these before you add any secret. GitHub creates a missing environment withou
 
 - Repository variables: `SERVER_MODE` (`sandbox` or `live`) turns on step 1, `APP_RELEASES` (`on`) steps 2 and 3. Without them GitHub only tests. `API_HOST` is the server's address name if it is not `rydkroapi.villkro.in`.
 - Protect `main`: require the checks `tests` and `containers`, no force pushes, no deletion.
+- To merge by itself once the checks pass: turn on Settings → General → Allow auto-merge, then run `gh pr merge --auto --merge` for each pull request. A person must do this: a merge made with `GITHUB_TOKEN` does not start the workflow on `main`.
 
 ### Settings on the server
 

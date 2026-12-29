@@ -56,7 +56,9 @@ if (process.env.EAS_BUILD_PROFILE) {
 module.exports = {
   name: "Rydkro",
   slug: "rydkro",
-  version: "1.0.0",
+  // Apple refuses a second release with the same version, so a store build from GitHub ends it with the number of
+  // that run (.github/release.sh). Raising the 1.0 here makes a new build
+  version: `1.0.${process.env.VERSION_PATCH || 0}`,
   orientation: "portrait",
   scheme: "rydkro",
   userInterfaceStyle: "light",
@@ -85,7 +87,7 @@ module.exports = {
     },
   },
   // GOOGLE_ANDROID_KEY and GOOGLE_SERVICES_FILE are built in, and a change of them on Expo does not start a build.
-  // Raise version above, or phones keep the old values
+  // Raise the 1.0 above, or phones keep the old values
   android: {
     googleServicesFile: process.env.GOOGLE_SERVICES_FILE || undefined,
     package: "in.rydkro.app",
