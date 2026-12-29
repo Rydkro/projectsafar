@@ -149,6 +149,8 @@ with urllib.request.urlopen(API + "/trip/" + token) as web:
     assert "&lt;C&gt;" in text and "Customer’s ride" in text and "On the way to B." in text and web.headers["Referrer-Policy"] == "no-referrer", text
 ok(rider, "finish", id=key)
 refused(customer, "quote", **{"from": A, "to": B})
+for near, sent in [({"lat": 19.15, "lng": 72.99}, '{"latitude": 19.15, "longitude": 72.99}'), (None, "null"), ({"lat": 200, "lng": 72.99}, "null")]:
+    assert ok(customer, "places", query="station", near=near)["places"][0]["label"] == sent, "Google must get the point to search near"
 due = ok(customer, "snapshot")["payments"][0]
 assert due["upi"] == "" and due["payee"] == "Rider"
 ok(rider, "upi", upi="Rider.1@okbank")

@@ -46,6 +46,9 @@ class Handler(BaseHTTPRequestHandler):
             if v["phone"].endswith("9000000099"):
                 time.sleep(2)  # For tests/shutdown.py
             return self.reply(200, {})
+        if self.path == "/v1/places:searchText":
+            near = v.get("locationBias", {}).get("circle", {}).get("center")
+            return self.reply(200, {"places": [{"displayName": {"text": json.dumps(near)}, "formattedAddress": v["textQuery"], "location": {"latitude": 29.1, "longitude": 75.7}}]})
         if self.path == "/directions/v2:computeRoutes":
             routes.append(len(v["intermediates"]))
             return self.reply(200, {"routes": [{"distanceMeters": 4000, "duration": "600s", "polyline": {"encodedPolyline": ""}}]})
