@@ -78,6 +78,8 @@ export default function RoutePicker({
   const [attempt, retry] = useState(0);
   const term = query.trim();
   const { demo, ask } = client;
+  // Places near the pickup come first, or near the only point known
+  const near = stops.find((p) => p);
   const suggestions = demo
     ? places.filter((p) =>
         (p.label + " " + p.address).toLowerCase().includes(term.toLowerCase()),
@@ -112,7 +114,11 @@ export default function RoutePicker({
     wait(true);
     const timer = setTimeout(async () => {
       try {
-        const response = await ask({ op: "places", query: term });
+        const response = await ask({
+          op: "places",
+          query: term,
+          near: near && { lat: near.lat, lng: near.lng },
+        });
         if (current) list(response.places);
       } catch (e) {
         if (current)
@@ -125,7 +131,7 @@ export default function RoutePicker({
       current = false;
       clearTimeout(timer);
     };
-  }, [ask, demo, term, attempt]);
+  }, [ask, demo, term, attempt, near]);
 
   useEffect(() => {
     if (pinning || !requestFocus.current) return;

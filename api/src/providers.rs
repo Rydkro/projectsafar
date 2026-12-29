@@ -28,13 +28,22 @@ fn google(http: &Client, url: &str, mask: &str) -> Result<RequestBuilder> {
 pub async fn places(http: &Client, v: &Value) -> Result<Value> {
     let q = v["query"].as_str().unwrap_or("").trim();
     ensure!((1..=120).contains(&q.chars().count()), "Enter a place name");
+    let mut body = json!({"textQuery":q,"regionCode":"IN","languageCode":"en","pageSize":6});
+    // Older apps send no point. Places further away are still found, only later in the list.
+    if let (Some(lat), Some(lng)) = (v["near"]["lat"].as_f64(), v["near"]["lng"].as_f64())
+        && lat.abs() <= 90.
+        && lng.abs() <= 180.
+    {
+        body["locationBias"] =
+            json!({"circle":{"center":{"latitude":lat,"longitude":lng},"radius":30000.0}});
+    }
     let data = fetch(
         google(
             http,
             "https://places.googleapis.com/v1/places:searchText",
             "places.displayName,places.formattedAddress,places.location",
         )?
-        .json(&json!({"textQuery":q,"regionCode":"IN","languageCode":"en","pageSize":6})),
+        .json(&body),
     )
     .await?;
     let points:Vec<Value>=data["places"].as_array().into_iter().flatten().map(|p|json!({"label":p["displayName"]["text"],"address":p["formattedAddress"],"lat":p["location"]["latitude"],"lng":p["location"]["longitude"]})).collect();
